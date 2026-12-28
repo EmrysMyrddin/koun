@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE items SET kind = ?, item = ?, doubt = ?, updated_at = ?, user_locked = user_locked OR ?\n         WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "611927b455464e561d86a390784f82c9e843bbc02a4f4d0298c993f9f44e439c"
+}

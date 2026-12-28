@@ -1,0 +1,64 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.status AS \"status: CaptureStatus\",\n                  c.question,\n                  r.status AS \"review_status?\",\n                  (SELECT COUNT(*) FROM items i WHERE i.capture_id = c.id) AS \"item_count!: i64\",\n                  (SELECT COUNT(*) FROM items i\n                   WHERE i.capture_id = c.id AND i.state = 'active' AND i.doubt IS NOT NULL) AS \"doubt_count!: i64\"\n           FROM captures c LEFT JOIN reviews r ON r.id = c.review_id\n           WHERE c.id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "status: CaptureStatus",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "captures",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "question",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "captures",
+            "name": "question"
+          }
+        }
+      },
+      {
+        "name": "review_status?",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "reviews",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "item_count!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "doubt_count!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "6c52670c28ff0516095e9c632060e0842571edf9d1f2d528607dec843db03279"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE reviews SET status = ?, summary = ?, completed_at = ? WHERE id = ? AND status = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "26d79ae0d127f79d07b5e90cde01d77e9483aeeaadf27bbe7867efadafd75c8a"
+}

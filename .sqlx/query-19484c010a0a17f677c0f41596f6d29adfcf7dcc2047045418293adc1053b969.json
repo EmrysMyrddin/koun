@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!\",\n                  at AS \"at: DateTime<Utc>\",\n                  kind AS \"kind: EventKind\",\n                  message,\n                  data AS \"data: Json<Value>\"\n           FROM capture_events WHERE capture_id = ? ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "capture_events",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "at: DateTime<Utc>",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "capture_events",
+            "name": "at"
+          }
+        }
+      },
+      {
+        "name": "kind: EventKind",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "capture_events",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "message",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "capture_events",
+            "name": "message"
+          }
+        }
+      },
+      {
+        "name": "data: Json<Value>",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "capture_events",
+            "name": "data"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "19484c010a0a17f677c0f41596f6d29adfcf7dcc2047045418293adc1053b969"
+}

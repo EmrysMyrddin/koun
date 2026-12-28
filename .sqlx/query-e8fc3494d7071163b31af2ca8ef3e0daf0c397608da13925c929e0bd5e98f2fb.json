@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO item_changes (item_id, at, actor, action, item, reason) VALUES (?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "e8fc3494d7071163b31af2ca8ef3e0daf0c397608da13925c929e0bd5e98f2fb"
+}

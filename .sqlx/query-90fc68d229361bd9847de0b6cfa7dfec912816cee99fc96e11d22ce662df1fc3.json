@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE captures SET status = ? WHERE status IN (?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "90fc68d229361bd9847de0b6cfa7dfec912816cee99fc96e11d22ce662df1fc3"
+}

@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT ch.id AS \"id!\",\n                  ch.item_id,\n                  ch.at AS \"at: DateTime<Utc>\",\n                  ch.actor AS \"actor: Actor\",\n                  ch.action AS \"action: ChangeAction\",\n                  ch.item AS \"item: Json<Item>\",\n                  ch.reason\n           FROM item_changes ch JOIN items i ON i.id = ch.item_id\n           WHERE i.capture_id = ? ORDER BY ch.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "item_changes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "item_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "item_changes",
+            "name": "item_id"
+          }
+        }
+      },
+      {
+        "name": "at: DateTime<Utc>",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "item_changes",
+            "name": "at"
+          }
+        }
+      },
+      {
+        "name": "actor: Actor",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "item_changes",
+            "name": "actor"
+          }
+        }
+      },
+      {
+        "name": "action: ChangeAction",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "item_changes",
+            "name": "action"
+          }
+        }
+      },
+      {
+        "name": "item: Json<Item>",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "item_changes",
+            "name": "item"
+          }
+        }
+      },
+      {
+        "name": "reason",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "item_changes",
+            "name": "reason"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "b9e15d6dbea5c94d0c2277ebf9bafb829af5fb3708d61bc29a6cb1fc69fc73e3"
+}

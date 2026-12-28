@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO captures (id, recorded_at, received_at, audio_file, audio_mime, status)\n         VALUES (?, ?, ?, ?, ?, ?)\n         ON CONFLICT (id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "a5a585d19f723c91a490ed6d61ab66cbde1f76cd2ecebd77e1e47f6e9125626e"
+}

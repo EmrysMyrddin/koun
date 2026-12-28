@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO capture_events (capture_id, at, kind, message, data) VALUES (?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "9cd9c459981d789631231be8ac4239ecffa4201427b6c0235d140bec7aaba22a"
+}

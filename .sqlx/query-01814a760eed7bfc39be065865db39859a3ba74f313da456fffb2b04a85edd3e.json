@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE captures SET status = ?, transcript = NULL, error = NULL, review_id = NULL, question = NULL\n         WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "01814a760eed7bfc39be065865db39859a3ba74f313da456fffb2b04a85edd3e"
+}

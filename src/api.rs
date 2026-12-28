@@ -1,0 +1,299 @@
+use axum::{
+    Extension, Json,
+    body::Body,
+    extract::{Multipart, Path, State},
+    http::{Request, StatusCode},
+    response::{IntoResponse, Response},
+};
+use chrono::{DateTime, FixedOffset};
+use serde::{Deserialize, Serialize};
+use tower::ServiceExt;
+use tower_http::services::ServeFile;
+use uuid::{Uuid, fmt::Hyphenated};
+
+use crate::{
+    AppState, actions,
+    classify::Item,
+    db::{self, Capture, CaptureEvent, NewCapture},
+    error::AppError,
+    items::{self, Actor, ItemChange, ItemRecord, ItemState},
+    review::{self, ReviewBatch},
+};
+
+#[derive(Debug, Clone, Copy)]
+enum AudioFormat {
+    M4a,
+    Wav,
+    Mp3,
+    Ogg,
+    Webm,
+}
+
+impl AudioFormat {
+    fn from_mime(mime: &str) -> Option<Self> {
+        match mime {
+            "audio/mp4" | "audio/m4a" | "audio/x-m4a" | "audio/aac" => Some(Self::M4a),
+            "audio/wav" | "audio/x-wav" | "audio/wave" => Some(Self::Wav),
+            "audio/mpeg" | "audio/mp3" => Some(Self::Mp3),
+            "audio/ogg" => Some(Self::Ogg),
+            "audio/webm" => Some(Self::Webm),
+            _ => None,
+        }
+    }
+
+    fn from_file_name(name: &str) -> Option<Self> {
+        match name.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
+            "m4a" | "mp4" | "aac" => Some(Self::M4a),
+            "wav" => Some(Self::Wav),
+            "mp3" => Some(Self::Mp3),
+            "ogg" | "opus" => Some(Self::Ogg),
+            "webm" => Some(Self::Webm),
+            _ => None,
+        }
+    }
+
+    fn extension(self) -> &'static str {
+        match self {
+            Self::M4a => "m4a",
+            Self::Wav => "wav",
+            Self::Mp3 => "mp3",
+            Self::Ogg => "ogg",
+            Self::Webm => "webm",
+        }
+    }
+
+    fn mime(self) -> &'static str {
+        match self {
+            Self::M4a => "audio/mp4",
+            Self::Wav => "audio/wav",
+            Self::Mp3 => "audio/mpeg",
+            Self::Ogg => "audio/ogg",
+            Self::Webm => "audio/webm",
+        }
+    }
+}
+
+fn parse_id(raw: &str) -> Result<Hyphenated, AppError> {
+    Uuid::parse_str(raw)
+        .map(Uuid::hyphenated)
+        .map_err(|_| AppError::BadRequest("id must be a UUID".into()))
+}
+
+/// Multipart fields: `id` (UUID chosen by the client), `recorded_at` (RFC 3339 with offset), `audio` (file).
+/// Uploading the same `id` twice is a no-op, so clients can retry freely.
+pub async fn create_capture(
+    State(state): State<AppState>,
+    mut multipart: Multipart,
+) -> Result<(StatusCode, Json<Capture>), AppError> {
+    let mut id = None;
+    let mut recorded_at = None;
+    let mut audio = None;
+
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| AppError::BadRequest(e.to_string()))?
+    {
+        match field.name() {
+            Some("id") => {
+                let text = field.text().await.map_err(|e| AppError::BadRequest(e.to_string()))?;
+                id = Some(parse_id(text.trim())?);
+            }
+            Some("recorded_at") => {
+                let text = field.text().await.map_err(|e| AppError::BadRequest(e.to_string()))?;
+                let parsed = DateTime::<FixedOffset>::parse_from_rfc3339(text.trim()).map_err(|_| {
+                    AppError::BadRequest("recorded_at must be RFC 3339, e.g. 2026-12-28T14:30:00+01:00".into())
+                })?;
+                recorded_at = Some(parsed);
+            }
+            Some("audio") => {
+                let format = field
+                    .content_type()
+                    .and_then(AudioFormat::from_mime)
+                    .or_else(|| field.file_name().and_then(AudioFormat::from_file_name))
+                    .ok_or_else(|| AppError::BadRequest("unsupported audio format".into()))?;
+                let bytes = field.bytes().await.map_err(|e| AppError::BadRequest(e.to_string()))?;
+                if bytes.is_empty() {
+                    return Err(AppError::BadRequest("audio is empty".into()));
+                }
+                audio = Some((format, bytes));
+            }
+            _ => {}
+        }
+    }
+
+    let id = id.ok_or_else(|| AppError::BadRequest("missing field: id".into()))?;
+    let recorded_at = recorded_at.ok_or_else(|| AppError::BadRequest("missing field: recorded_at".into()))?;
+    let (format, bytes) = audio.ok_or_else(|| AppError::BadRequest("missing field: audio".into()))?;
+
+    if let Some(existing) = db::find_capture(&state.pool, id).await? {
+        return Ok((StatusCode::OK, Json(existing)));
+    }
+
+    let audio_file = format!("{id}.{}", format.extension());
+    let audio_dir = state.config.audio_dir();
+    let partial = audio_dir.join(format!("{audio_file}.{}.part", Uuid::new_v4()));
+    tokio::fs::write(&partial, &bytes).await?;
+    tokio::fs::rename(&partial, audio_dir.join(&audio_file)).await?;
+
+    let new = NewCapture {
+        id,
+        recorded_at,
+        audio_file,
+        audio_mime: format.mime().into(),
+    };
+    let inserted = db::insert_capture(&state.pool, &new).await?;
+    let capture = db::find_capture(&state.pool, id).await?.ok_or(AppError::NotFound)?;
+    if inserted {
+        tracing::info!(%id, "capture received");
+        state.wake_worker.notify_one();
+    }
+    let status = if inserted { StatusCode::CREATED } else { StatusCode::OK };
+    Ok((status, Json(capture)))
+}
+
+pub async fn list_captures(State(state): State<AppState>) -> Result<Json<Vec<Capture>>, AppError> {
+    Ok(Json(db::list_captures(&state.pool, 200).await?))
+}
+
+#[derive(Serialize)]
+pub struct CaptureDetail {
+    #[serde(flatten)]
+    capture: Capture,
+    items: Vec<ItemRecord>,
+    changes: Vec<ItemChange>,
+    events: Vec<CaptureEvent>,
+}
+
+pub async fn get_capture(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<CaptureDetail>, AppError> {
+    let id = parse_id(&id)?;
+    let capture = db::find_capture(&state.pool, id).await?.ok_or(AppError::NotFound)?;
+    let items = items::list_for_capture(&state.pool, id).await?;
+    let changes = items::list_changes_for_capture(&state.pool, id).await?;
+    let events = db::list_events(&state.pool, id).await?;
+    Ok(Json(CaptureDetail { capture, items, changes, events }))
+}
+
+/// Transcribes and classifies the capture again, replacing its previous items.
+pub async fn retry_capture(State(state): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, AppError> {
+    actions::requeue_capture(&state, parse_id(&id)?).await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+#[derive(Deserialize)]
+pub struct ItemInput {
+    item: Item,
+    reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct ReasonInput {
+    reason: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Created {
+    id: i64,
+}
+
+pub async fn create_item(
+    State(state): State<AppState>,
+    Extension(actor): Extension<Actor>,
+    Path(capture_id): Path<String>,
+    Json(input): Json<ItemInput>,
+) -> Result<(StatusCode, Json<Created>), AppError> {
+    let capture_id = parse_id(&capture_id)?;
+    let ids = actions::create_items(&state, actor, capture_id, &[input.item], input.reason.as_deref()).await?;
+    Ok((StatusCode::CREATED, Json(Created { id: ids[0] })))
+}
+
+pub async fn update_item(
+    State(state): State<AppState>,
+    Extension(actor): Extension<Actor>,
+    Path(id): Path<i64>,
+    Json(input): Json<ItemInput>,
+) -> Result<Json<ItemRecord>, AppError> {
+    Ok(Json(actions::update_item(&state, actor, id, &input.item, input.reason.as_deref()).await?))
+}
+
+async fn change_state(
+    state: &AppState,
+    actor: Actor,
+    id: i64,
+    item_state: ItemState,
+    input: ReasonInput,
+) -> Result<Json<ItemRecord>, AppError> {
+    Ok(Json(actions::set_item_state(state, actor, id, item_state, input.reason.as_deref()).await?))
+}
+
+pub async fn complete_item(
+    State(state): State<AppState>,
+    Extension(actor): Extension<Actor>,
+    Path(id): Path<i64>,
+    Json(input): Json<ReasonInput>,
+) -> Result<Json<ItemRecord>, AppError> {
+    change_state(&state, actor, id, ItemState::Done, input).await
+}
+
+pub async fn cancel_item(
+    State(state): State<AppState>,
+    Extension(actor): Extension<Actor>,
+    Path(id): Path<i64>,
+    Json(input): Json<ReasonInput>,
+) -> Result<Json<ItemRecord>, AppError> {
+    change_state(&state, actor, id, ItemState::Cancelled, input).await
+}
+
+pub async fn reopen_item(
+    State(state): State<AppState>,
+    Extension(actor): Extension<Actor>,
+    Path(id): Path<i64>,
+    Json(input): Json<ReasonInput>,
+) -> Result<Json<ItemRecord>, AppError> {
+    change_state(&state, actor, id, ItemState::Active, input).await
+}
+
+#[derive(Deserialize)]
+pub struct QuestionInput {
+    question: Option<String>,
+}
+
+/// Sets the question the user must answer on a capture; `null` clears it.
+pub async fn set_question(
+    State(state): State<AppState>,
+    Path(capture_id): Path<String>,
+    Json(input): Json<QuestionInput>,
+) -> Result<StatusCode, AppError> {
+    actions::set_question(&state, parse_id(&capture_id)?, input.question.as_deref()).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn get_review(State(state): State<AppState>, Path(id): Path<i64>) -> Result<Json<ReviewBatch>, AppError> {
+    Ok(Json(review::load_batch(&state, id).await?))
+}
+
+/// Reviews the pending captures now instead of waiting for the next batch.
+pub async fn run_review(State(state): State<AppState>) -> StatusCode {
+    state.wake_reviews.notify_one();
+    StatusCode::ACCEPTED
+}
+
+pub async fn item_schema() -> Json<serde_json::Value> {
+    Json(review::item_schema())
+}
+
+/// Served through `ServeFile` because Safari only plays audio from servers that support range requests.
+pub async fn get_audio(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    request: Request<Body>,
+) -> Result<Response, AppError> {
+    let id = parse_id(&id)?;
+    let capture = db::find_capture(&state.pool, id).await?.ok_or(AppError::NotFound)?;
+    let path = state.config.audio_dir().join(&capture.audio_file);
+    let Ok(response) = ServeFile::new(path).oneshot(request).await;
+    Ok(response.into_response())
+}

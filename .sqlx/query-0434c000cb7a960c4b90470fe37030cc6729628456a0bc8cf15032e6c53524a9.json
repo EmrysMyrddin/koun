@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE reviews SET reasoning = ?, output = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "0434c000cb7a960c4b90470fe37030cc6729628456a0bc8cf15032e6c53524a9"
+}
