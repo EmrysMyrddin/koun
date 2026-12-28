@@ -63,7 +63,7 @@ container if the widget or intents need to read it.
 
 ### Upload
 
-- `POST /api/captures` (see the API below). The server is **idempotent on the id**: sending the same
+- `POST /api/captures` (see [api.md](api.md#upload-post-apicaptures)). The server is **idempotent on the id**: sending the same
   capture twice returns `200` with the existing capture instead of `201`. Retry freely.
 - Use a **background `URLSession`** (`URLSessionConfiguration.background`) so uploads finish after the app
   is closed. Background sessions only upload from files: write the multipart body to a temporary file,
@@ -77,7 +77,7 @@ container if the widget or intents need to read it.
 ### Capture list and detail
 
 - **List**: newest first. Local captures not yet confirmed appear with "En attente d'envoi" / "Envoi…".
-  Confirmed ones show the server status (see "Statuses"). Pull to refresh.
+  Confirmed ones show the server status (labels in [api.md](api.md#capture)). Pull to refresh.
 - **Detail**: audio player (local file, or `GET /api/captures/{id}/audio`), transcript, the reviewer's
   question if any, the items with their state, and the history of changes (who changed what and why —
   this is how the person verifies what the system did).
@@ -106,163 +106,16 @@ container if the widget or intents need to read it.
 
 ## Server API
 
-Base URL: configurable (see "Reaching the server"). Every request carries
-`Authorization: Bearer <API key>`. Responses are JSON, except errors, whose body is a plain-text
-message (French or English) meant to be shown as is.
+The full reference, with examples, is in [api.md](api.md). Phase 1 uses:
 
-| Status | Meaning |
-|---|---|
-| 400 | Invalid request (message says why: missing field, bad date…) |
-| 401 | Missing or wrong key |
-| 404 | Unknown capture or item |
-| 409 | Conflict, e.g. an agent touching an item the user changed |
-| 413 | Upload too large (> 50 MB) |
-| 422 | JSON body that does not match the expected shape (message says where) |
+- `POST /api/captures` — upload (multipart: `id`, `recorded_at`, `audio`); `201` new, `200` already known.
+- `GET /api/captures` and `GET /api/captures/{id}` — list and detail, with items and history.
+- `GET /api/captures/{id}/audio` — the recording (HTTP range requests supported).
+- `POST /api/items/{id}/complete`, `/cancel`, `/reopen` — item actions (body `{}`).
+- `POST /api/captures/{id}/question` with `{"question": null}` — "C'est réglé".
+- `POST /api/captures/{id}/retry` — process a failed capture again.
 
-### Endpoints
-
-| Request | Body | Response |
-|---|---|---|
-| `POST /api/captures` | multipart, see below | `201` created / `200` already known, `Capture` |
-| `GET /api/captures` | | `[Capture]`, newest first, at most 200 |
-| `GET /api/captures/{id}` | | `CaptureDetail` |
-| `GET /api/captures/{id}/audio` | | the audio file; supports HTTP range requests |
-| `POST /api/captures/{id}/retry` | | `202`: transcribe and classify again from scratch |
-| `POST /api/captures/{id}/question` | `{"question": null}` | `204`: clears the question |
-| `POST /api/captures/{id}/items` | `{"item": Item, "reason": "…"}` | `201`, `{"id": 42}` |
-| `PUT /api/items/{id}` | `{"item": Item, "reason": "…"}` | `ItemRecord` |
-| `POST /api/items/{id}/complete` | `{"reason": null}` | `ItemRecord` |
-| `POST /api/items/{id}/cancel` | `{"reason": null}` | `ItemRecord` |
-| `POST /api/items/{id}/reopen` | `{"reason": null}` | `ItemRecord` |
-| `POST /api/reviews/run` | | `202`: review pending captures now instead of waiting |
-| `GET /api/schema/item` | | JSON schema of `Item` |
-
-`reason` is optional and may be `null`; the item endpoints still need a JSON body (`{}` is fine).
-
-### Upload: `POST /api/captures`
-
-`multipart/form-data` with three fields:
-
-| Field | Content |
-|---|---|
-| `id` | the capture's UUID, chosen by the app |
-| `recorded_at` | RFC 3339 with offset: `2026-12-28T23:30:00+01:00` |
-| `audio` | the file; `Content-Type: audio/mp4` (or a `.m4a` file name) |
-
-Also accepted: `audio/wav`, `audio/mpeg`, `audio/ogg`, `audio/webm`.
-
-```sh
-curl -H "Authorization: Bearer $KEY" \
-  -F id=$(uuidgen | tr A-Z a-z) -F recorded_at=2026-12-28T23:30:00+01:00 \
-  -F audio=@message.m4a "$URL/api/captures"
-```
-
-### Capture
-
-```json
-{
-  "id": "9a86f079-7d89-4ec3-8629-4183328f66a1",
-  "recorded_at": "2026-12-28T23:30:00+01:00",
-  "received_at": "2026-12-28T22:28:09.377997246Z",
-  "audio_mime": "audio/mp4",
-  "status": "done",
-  "transcript": "Rappelle-moi demain, à 10h d'appeler la mairie pour le passeport. …",
-  "error": null,
-  "review_id": 6,
-  "question": null
-}
-```
-
-- `status`:
-
-  | Value | Show as |
-  |---|---|
-  | `received` | Reçu |
-  | `transcribing` | Transcription… |
-  | `classifying` | Analyse… |
-  | `done` | ✅ Traité |
-  | `needs_review` | ⚠️ À vérifier — a question is open, an item has a doubt, or nothing was found yet |
-  | `failed` | ❌ Échec — `error` says why; `retry` restarts it |
-
-- `review_id`: `null` until the capture is part of a review batch. The status can change after the review
-  (e.g. back to `needs_review` when the reviewer asks a question).
-- `question`: a question for the user from the reviewer, or `null`.
-
-### CaptureDetail
-
-A `Capture` with three more fields: `items` (`[ItemRecord]`), `changes` (history of the items) and
-`events` (history of the capture).
-
-```json
-{
-  "id": "58925cdd-1c5e-4a22-98b5-785da604a823",
-  "…": "…all the Capture fields…",
-  "items": [
-    {
-      "id": 72,
-      "capture_id": "58925cdd-1c5e-4a22-98b5-785da604a823",
-      "kind": "reminder",
-      "item": {
-        "type": "reminder",
-        "excerpt": "préviens-moi une heure avant.",
-        "title": "Rappel rendez-vous chez le médecin",
-        "at": "vendredi 2027-01-01 13:30",
-        "insistence": "normal",
-        "doubt": null
-      },
-      "doubt": null,
-      "state": "active",
-      "user_locked": false,
-      "task_ref": null,
-      "created_at": "2026-12-28T18:00:22.073416498Z",
-      "updated_at": "2026-12-28T18:00:22.073416498Z"
-    }
-  ],
-  "changes": [
-    {
-      "id": 7,
-      "item_id": 72,
-      "at": "2026-12-28T18:00:22.073416498Z",
-      "actor": "classifier",
-      "action": "created",
-      "item": { "…": "the item after the change, for created and updated" },
-      "reason": null
-    }
-  ],
-  "events": [
-    { "id": 5, "at": "2026-12-28T18:00:22.073416498Z", "kind": "received", "message": "Audio reçu", "data": null }
-  ]
-}
-```
-
-- `ItemRecord.state`: `active`, `done`, `cancelled`.
-- `ItemRecord.user_locked`: the user changed it; show a 🔒.
-- `ItemRecord.task_ref`: for agent tasks, the reference of the task given to the agent (e.g. `KOU-2`).
-- `changes[].actor` → label: `classifier` "Tri rapide", `reviewer` "Relecteur", `agent` "Agent",
-  `user` "Vous". `action`: `created`, `updated`, `completed`, `cancelled`, `reopened`.
-- `events[].kind`: `received`, `transcribed`, `classified`, `action`, `error` (show errors in red).
-  `data` is free-form debugging JSON; it can be ignored.
-
-### Item
-
-Tagged by `type`. Every type has `excerpt` (the words of the transcript it comes from), `title` and
-`doubt` (`null`, or what is uncertain — show it with ⚠️ on active items).
-
-| `type` | Label | Other fields |
-|---|---|---|
-| `todo` | ☑️ À faire | `due`: `Day` or null |
-| `reminder` | 🔔 Rappel | `at`: `DayTime`; `insistence`: `low` (discret, no notification), `normal` (repeated until handled), `important` |
-| `event` | 📅 Événement | `date`: `Day`; `time`: `"14:30"` or null; `duration_minutes`; `location` |
-| `note` | 🧠 Mémoire | `content`; `tags`: [string] |
-| `complex` | 🤖 Tâche pour les agents | `instructions` |
-
-Dates are **local time of the user, without offset**, written with their French weekday:
-
-- `Day`: `"vendredi 2027-01-01"`
-- `DayTime`: `"vendredi 2027-01-01 13:30"`
-
-Parse them by dropping the first word; the weekday is redundant (it exists to catch model mistakes).
-The examples in this document use invented names.
+Every request carries `Authorization: Bearer <API key>`. Errors are plain-text messages, to show as is.
 
 ## Reaching the server
 

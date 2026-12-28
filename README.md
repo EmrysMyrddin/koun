@@ -17,7 +17,8 @@ Everything runs locally: the models are served by [llama-swap](https://github.co
   what the user changed, agents can no longer touch.
 - `agent/AGENTS.md` — instructions of the agent executing tasks.
 - `ios/` — the iOS app (to come).
-- `docs/ios-app.md` — hand-off for the iOS app.
+- `docs/` — [how it works](docs/architecture.md), [configuration](docs/configuration.md),
+  [API](docs/api.md), [iOS app hand-off](docs/ios-app.md).
 - `PLAN.md` — what is done and what comes next.
 
 ## Running
@@ -29,4 +30,5 @@ cargo run
 ```
 
 The dashboard is served at the bound address (log in with `KOUN_API_KEY`). Without a database at build
-time, build with `SQLX_OFFLINE=true` (query metadata is checked in under `server/.sqlx/`).
+time, build with `SQLX_OFFLINE=true` (query metadata is checked in under `server/.sqlx/`). Setting up
+the models and Paperclip is described in [configuration](docs/configuration.md).
