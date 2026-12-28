@@ -13,18 +13,20 @@ voice message ─▶ Whisper ─▶ small model: simple items (~5 s)
 Everything runs locally: the models are served by [llama-swap](https://github.com/mostlygeek/llama-swap)
 (whisper.cpp and llama.cpp).
 
-- `src/` — the server (Rust, axum, SQLite). Every change to an item is recorded with who made it and why;
+- `server/` — the server (Rust, axum, SQLite). Every change to an item is recorded with who made it and why;
   what the user changed, agents can no longer touch.
 - `agent/AGENTS.md` — instructions of the agent executing tasks.
+- `ios/` — the iOS app (to come).
 - `docs/ios-app.md` — hand-off for the iOS app.
 - `PLAN.md` — what is done and what comes next.
 
 ## Running
 
 ```sh
+cd server
 cp .env.example .env   # then fill in the keys; every setting is documented there
 cargo run
 ```
 
 The dashboard is served at the bound address (log in with `KOUN_API_KEY`). Without a database at build
-time, build with `SQLX_OFFLINE=true` (query metadata is checked in under `.sqlx/`).
+time, build with `SQLX_OFFLINE=true` (query metadata is checked in under `server/.sqlx/`).

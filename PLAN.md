@@ -7,7 +7,7 @@
 3. **Items and second pass**: item history (who, what, why), user locks, Obsidian notes in `Koun/Inbox/`.
 4. **Two-step analysis**: the small model only handles simple items (todo, reminder, event, note); a bigger
    model reviews each batch directly (one request, JSON schema), fixes the items, asks the user when
-   something is ambiguous, and creates the agent tasks, which koun hands to Paperclip (`src/tasks.rs`).
+   something is ambiguous, and creates the agent tasks, which koun hands to Paperclip (`server/src/tasks.rs`).
    The agent reports back through koun's API with its own key (instructions in `agent/AGENTS.md`).
    Tested end to end: review ~45 s, agent task ~5 min.
 

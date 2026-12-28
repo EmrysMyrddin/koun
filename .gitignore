@@ -1,3 +1,7 @@
-/target
-/data
+# Server
+/server/target
+/server/data
 .env
+
+# macOS
+.DS_Store

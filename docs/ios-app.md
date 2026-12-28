@@ -10,7 +10,7 @@ koun is a personal assistant for a person with ADHD. Its whole point: **capturin
 nothing**. The person presses a button, speaks, and forgets about it. The system does the filing.
 
 ```
-iPhone app ──audio──▶ koun server (Rust, this repository, on a Linux PC with a GPU)
+iPhone app ──audio──▶ koun server (Rust, `server/` in this repository, on a Linux PC with a GPU)
                         1. Whisper transcribes (French)
                         2. a small, fast model turns the message into simple items:
                            todo, reminder, event, note                      (~5 s)
@@ -278,13 +278,14 @@ which is everything phase 1 needs.
 
 ```sh
 # Rust: https://rustup.rs
+cd server
 cp .env.example .env
 # In .env: set KOUN_API_KEY and KOUN_LLM_API_KEY to random values (openssl rand -hex 32),
 # KOUN_BIND=0.0.0.0:8090 to reach it from the phone on the same network, and KOUN_REVIEWER=none.
 SQLX_OFFLINE=true cargo run
 ```
 
-`SQLX_OFFLINE=true` builds against the checked-in query metadata (`.sqlx/`), without a database. The web
+`SQLX_OFFLINE=true` builds against the checked-in query metadata (`server/.sqlx/`), without a database. The web
 dashboard is then at `http://<mac>:8090/` (log in with the API key). For plain `http` on the local
 network, allow it in the app's ATS settings for development only (`NSAllowsLocalNetworking`).
 
