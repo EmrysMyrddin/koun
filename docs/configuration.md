@@ -164,43 +164,46 @@ OpenCode…). A few points from experience:
 
 ### An agent on a local model
 
-The setup wizard's custom gateway form did not work for a local model; configure the agent through the
-API instead (with a board key, `Authorization: Bearer …`).
+The agent runs Pi, a minimal coding agent shipped in the Paperclip image: its system prompt is ~2k tokens where Claude
+Code's is ~12k, so on a local model a task takes about 2 minutes instead of 5. The setup wizard's custom
+gateway form did not work for a local model; configure the agent through the API instead (with a board
+key, `Authorization: Bearer …`).
 
-1. Store the keys as company secrets: the model server key, and `KOUN_AGENT_API_KEY`.
+1. **Give Pi a command.** The Docker image ships Pi for Paperclip Runner but not as a `pi` command. Put
+   a wrapper in the data volume, so it survives restarts (as the `node` user):
+
+   ```sh
+   docker compose exec -u node paperclip sh -c 'mkdir -p /paperclip/bin && cat > /paperclip/bin/pi <<EOF
+   #!/bin/sh
+   exec /usr/local/bin/node /opt/paperclip-runner/provider-pack/provider-assets/pi/linux-x64/runtime/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js "\$@"
+   EOF
+   chmod +x /paperclip/bin/pi'
+   ```
+
+2. **Store the agent key as a company secret** (`KOUN_AGENT_API_KEY`). The model server key can come from
+   the Paperclip server's environment (`LLAMA_SWAP_KEY` below).
 
    ```http
    POST /api/companies/{companyId}/secrets
    {"name": "koun-agent-key", "value": "…"}
    ```
 
-2. Create the agent with the classic Claude Code adapter, pointed at the model server. Do not attach an
-   AI connection (subscription): it cannot be removed later, and its credentials would be sent to the
-   model server.
+3. **Create the agent** with the classic Pi adapter. Pi has no base-URL setting: Paperclip writes its
+   `models.json` from `PAPERCLIP_PI_PROVIDERS`, where every model must be listed. Do not attach an AI
+   connection.
 
    ```http
    POST /api/companies/{companyId}/agents
    {
      "name": "Assistant",
-     "adapterType": "claude_local",
+     "adapterType": "pi_local",
      "runner": "legacy",
      "adapterConfig": {
-       "engine": "cli",
-       "model": "claude-sonnet-5-5",
+       "command": "/paperclip/bin/pi",
+       "model": "llamaswap/qwen3.8-agent",
        "timeoutSec": 3600,
-       "dangerouslySkipPermissions": true,
        "env": {
-         "ANTHROPIC_BASE_URL": "http://<model server>",
-         "ANTHROPIC_API_KEY": {"type": "secret_ref", "secretId": "<model key secret>", "version": "latest"},
-         "ANTHROPIC_AUTH_TOKEN": {"type": "secret_ref", "secretId": "<model key secret>", "version": "latest"},
-         "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-sonnet-5-5",
-         "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-sonnet-5-5",
-         "ANTHROPIC_DEFAULT_HAIKU_MODEL": "claude-haiku-4-5",
-         "ANTHROPIC_SMALL_FAST_MODEL": "claude-haiku-4-5",
-         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
-         "DISABLE_TELEMETRY": "1",
-         "DISABLE_ERROR_REPORTING": "1",
-         "API_TIMEOUT_MS": "1800000",
+         "PAPERCLIP_PI_PROVIDERS": "{\"llamaswap\": {\"baseUrl\": \"http://<model server>/v1\", \"apiKey\": \"{env:LLAMA_SWAP_KEY}\", \"api\": \"openai-completions\", \"models\": [{\"id\": \"qwen3.8-agent\", \"name\": \"Qwen (agent)\", \"reasoning\": false, \"input\": [\"text\"], \"cost\": {\"input\": 0, \"output\": 0, \"cacheRead\": 0, \"cacheWrite\": 0}, \"contextWindow\": 262144, \"maxTokens\": 32768}]}}",
          "KOUN_URL": "<KOUN_PUBLIC_URL>",
          "KOUN_AGENT_KEY": {"type": "secret_ref", "secretId": "<agent key secret>", "version": "latest"}
        }
@@ -209,7 +212,11 @@ API instead (with a board key, `Authorization: Bearer …`).
    }
    ```
 
-3. Upload its instructions, `agent/AGENTS.md`:
+   `{env:LLAMA_SWAP_KEY}` is expanded by Paperclip from the run's or the server's environment. Check the
+   result with `POST /api/companies/{companyId}/adapters/pi_local/test-environment`, sending the agent's
+   `adapterConfig` and `"runner": "legacy"` in the body: without them the test uses default settings.
+
+4. **Upload its instructions**, `agent/AGENTS.md`:
 
    ```http
    GET /api/agents/{agentId}/instructions-bundle/file?path=AGENTS.md     → revision.id
@@ -217,34 +224,41 @@ API instead (with a board key, `Authorization: Bearer …`).
    {"path": "AGENTS.md", "baseRevisionId": "<revision.id>", "content": "…"}
    ```
 
-4. Create a board key restricted to the company for koun (`KOUN_PAPERCLIP_TOKEN`). Keys expire after 30
-   days unless created with `"expiresAt": null`.
+5. **Create a board key restricted to the company** for koun (`KOUN_PAPERCLIP_TOKEN`). Keys expire after
+   30 days unless created with `"expiresAt": null`.
 
    ```http
    POST /api/board-api-keys
    {"name": "koun", "companyId": "<companyId>", "expiresAt": null}
    ```
 
-Claude Code needs two things from the model server:
+Agent settings read back through the API have their `env` values redacted: when changing `env`, send all
+of it again, or Paperclip refuses (*"Refusing to persist redacted placeholder"*).
 
-- **Claude model names.** Claude Code refuses names it does not know, before sending anything. Map Claude
-  names to the local models; in llama-swap, `setParamsByID` also lowers the reasoning effort for the
-  agent only:
+**Reasoning effort.** The agent's model name is an alias that sets a medium effort, so other uses of
+the model keep their default. In llama-swap:
 
-  ```yaml
-  qwen3.8-flash-next-iq4:
-    filters:
-      setParamsByID:
-        "claude-sonnet-5-5":
-          chat_template_kwargs:
-            reasoning_effort: medium
-  gemma-4-e4b:
-    aliases: [claude-haiku-4-5]
-  ```
+```yaml
+qwen3.8-flash-next-iq4:
+  filters:
+    setParamsByID:
+      "qwen3.8-agent":
+        chat_template_kwargs:
+          reasoning_effort: medium
+```
 
-- **System messages in the middle of a conversation.** Claude Code sends them, and some chat templates
-  (Qwen's) raise *"System message must be at the beginning"*. Load a copy of the template with
-  `--chat-template-file` where that `raise_exception` is replaced by rendering the message in place:
+#### Alternative: Claude Code
+
+Claude Code also works on a local model (adapter `claude_local`, `"engine": "cli"`, `"runner": "legacy"`,
+with `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` in `env`), but more slowly, and it needs two things from
+the model server:
+
+- **Claude model names.** It refuses names it does not know, before sending anything: map Claude names
+  (`claude-sonnet-5-5`, `claude-haiku-4-5`…) to local models with llama-swap aliases or `setParamsByID`,
+  and set `ANTHROPIC_DEFAULT_*_MODEL` and `ANTHROPIC_SMALL_FAST_MODEL` accordingly.
+- **System messages in the middle of a conversation.** Some chat templates (Qwen's) raise *"System
+  message must be at the beginning"*. Load a copy of the template with `--chat-template-file` where that
+  `raise_exception` is replaced by rendering the message in place:
 
   ```jinja
   {%- if message.role == "system" or message.role == "developer" %}
@@ -253,6 +267,8 @@ Claude Code needs two things from the model server:
 
   The current template of a running model is in llama-server's `/props` (`chat_template`).
 
-Claude Code's prompt is long (~12k tokens) and it works in several turns: expect a few minutes per task
-on a model partly offloaded to RAM. That is fine for background tasks, and the reason the review itself
-does not go through an agent.
+Set `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `DISABLE_TELEMETRY=1` so it only talks to the model
+server.
+
+Either way, an agent works in several turns: expect a few minutes per task on a model partly offloaded to
+RAM. That is fine for background tasks, and the reason the review itself does not go through an agent.
