@@ -10,6 +10,8 @@ use sqlx::{
 };
 use uuid::fmt::Hyphenated;
 
+use crate::items::Actor;
+
 pub async fn connect(data_dir: &Path) -> anyhow::Result<SqlitePool> {
     let options = SqliteConnectOptions::new()
         .filename(data_dir.join("koun.db"))
@@ -310,47 +312,100 @@ pub async fn list_with_question(executor: impl SqliteExecutor<'_>) -> sqlx::Resu
     .await
 }
 
-/// The user's answer to one of the reviewer's questions.
-#[derive(Debug, Serialize)]
-pub struct Answer {
+/// A message of the conversation on a capture.
+#[derive(Debug, Clone, Serialize)]
+pub struct Message {
+    pub id: i64,
     pub at: DateTime<Utc>,
-    pub question: String,
-    pub answer: String,
+    pub author: Actor,
+    /// It asks the user something.
+    pub question: bool,
+    pub text: String,
+    /// The user's messages: the review that read it, `None` until then. The others: the review that wrote it.
+    pub review_id: Option<i64>,
 }
 
-pub async fn list_answers(executor: impl SqliteExecutor<'_>, capture_id: Hyphenated) -> sqlx::Result<Vec<Answer>> {
+impl Message {
+    /// A message of the user that no review has read yet.
+    pub fn is_unread(&self) -> bool {
+        self.author == Actor::User && self.review_id.is_none()
+    }
+}
+
+pub async fn list_messages(executor: impl SqliteExecutor<'_>, capture_id: Hyphenated) -> sqlx::Result<Vec<Message>> {
     sqlx::query_as!(
-        Answer,
-        r#"SELECT at AS "at: DateTime<Utc>", question, answer
-           FROM capture_answers WHERE capture_id = ? ORDER BY id"#,
+        Message,
+        r#"SELECT id AS "id!", at AS "at: DateTime<Utc>", author AS "author: Actor", question AS "question: bool", text,
+                  review_id
+           FROM capture_messages WHERE capture_id = ? ORDER BY id"#,
         capture_id
     )
     .fetch_all(executor)
     .await
 }
 
-pub async fn add_answer(
+pub async fn add_message(
     executor: impl SqliteExecutor<'_>,
     capture_id: Hyphenated,
-    question: &str,
-    answer: &str,
+    author: Actor,
+    question: bool,
+    text: &str,
+    review_id: Option<i64>,
 ) -> sqlx::Result<()> {
     let now = Utc::now();
     sqlx::query!(
-        "INSERT INTO capture_answers (capture_id, at, question, answer) VALUES (?, ?, ?, ?)",
+        "INSERT INTO capture_messages (capture_id, at, author, question, text, review_id) VALUES (?, ?, ?, ?, ?, ?)",
         capture_id,
         now,
+        author,
         question,
-        answer
+        text,
+        review_id,
     )
     .execute(executor)
     .await?;
     Ok(())
 }
 
-/// Puts a reviewed capture back in the reviewer's queue: the next batch takes it again.
-pub async fn send_back_to_review(executor: impl SqliteExecutor<'_>, id: Hyphenated) -> sqlx::Result<()> {
-    sqlx::query!("UPDATE captures SET review_id = NULL WHERE id = ?", id)
+/// Processed captures with a message of the user no review has read, and no review running: they wait
+/// for a reply. A message written during processing or a review is read right after.
+pub async fn list_unread(executor: impl SqliteExecutor<'_>) -> sqlx::Result<Vec<Capture>> {
+    sqlx::query_as!(
+        Capture,
+        r#"SELECT id AS "id: Hyphenated",
+                  recorded_at AS "recorded_at: DateTime<FixedOffset>",
+                  received_at AS "received_at: DateTime<Utc>",
+                  audio_file, audio_mime,
+                  status AS "status: CaptureStatus",
+                  transcript, error, review_id, question
+           FROM captures c
+           WHERE status IN (?, ?)
+             AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.id = c.review_id AND r.status = 'submitted')
+             AND EXISTS (SELECT 1 FROM capture_messages m
+                         WHERE m.capture_id = c.id AND m.author = 'user' AND m.review_id IS NULL)
+           ORDER BY datetime(recorded_at)"#,
+        CaptureStatus::Done,
+        CaptureStatus::NeedsReview,
+    )
+    .fetch_all(executor)
+    .await
+}
+
+/// The review takes the user's unread messages on a capture it claims.
+pub async fn claim_messages(executor: impl SqliteExecutor<'_>, capture_id: Hyphenated, review_id: i64) -> sqlx::Result<()> {
+    sqlx::query!(
+        "UPDATE capture_messages SET review_id = ? WHERE capture_id = ? AND author = 'user' AND review_id IS NULL",
+        review_id,
+        capture_id
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// A failed review gives back the user's messages it took: the next one reads them.
+pub async fn release_messages(executor: impl SqliteExecutor<'_>, review_id: i64) -> sqlx::Result<()> {
+    sqlx::query!("UPDATE capture_messages SET review_id = NULL WHERE review_id = ? AND author = 'user'", review_id)
         .execute(executor)
         .await?;
     Ok(())

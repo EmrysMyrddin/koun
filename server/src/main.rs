@@ -44,6 +44,8 @@ pub struct AppState {
     pub wake_worker: Arc<Notify>,
     /// Reviews pending captures without waiting for the next batch.
     pub wake_reviews: Arc<Notify>,
+    /// Reviews the captures the user just wrote about.
+    pub wake_replies: Arc<Notify>,
     /// Dispatches new agent tasks, and cancels the ones closed in koun.
     pub wake_tasks: Arc<Notify>,
     /// Announces changes to the clients following `/api/events`.
@@ -75,12 +77,13 @@ async fn main() -> anyhow::Result<()> {
         task_runner: Arc::new(task_runner),
         wake_worker: Arc::new(Notify::new()),
         wake_reviews: Arc::new(Notify::new()),
+        wake_replies: Arc::new(Notify::new()),
         wake_tasks: Arc::new(Notify::new()),
         changes: broadcast::channel(events::CAPACITY).0,
         shutdown,
     };
     tokio::spawn(worker::run(state.clone(), state.wake_worker.clone()));
-    tokio::spawn(review::run(state.clone(), state.wake_reviews.clone()));
+    tokio::spawn(review::run(state.clone(), state.wake_reviews.clone(), state.wake_replies.clone()));
     tokio::spawn(tasks::run(state.clone(), state.wake_tasks.clone()));
 
     let api = Router::new()
@@ -90,7 +93,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/captures/{id}/retry", post(api::retry_capture))
         .route("/captures/{id}/items", post(api::create_item))
         .route("/captures/{id}/question", post(api::set_question))
-        .route("/captures/{id}/answer", post(api::answer_question))
+        .route("/captures/{id}/messages", post(api::send_message))
         .route("/items", get(api::list_items))
         .route("/items/{id}", put(api::update_item))
         .route("/items/{id}/complete", post(api::complete_item))
@@ -111,7 +114,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/captures/{id}/retry", post(dashboard::retry))
         .route("/captures/{id}/delete", post(dashboard::delete))
         .route("/captures/{id}/question/clear", post(dashboard::clear_question))
-        .route("/captures/{id}/answer", post(dashboard::answer))
+        .route("/captures/{id}/message", post(dashboard::message))
         .route("/items/{id}/{action}", post(dashboard::item_action))
         .route("/reviews/run", post(dashboard::run_review))
         .route("/connect", get(dashboard::connect))

@@ -1,5 +1,6 @@
 //! Second pass: processed captures are grouped into batches and reviewed by a stronger model, which
-//! answers with changes. koun checks and applies them like any other change, as the reviewer.
+//! answers with changes. koun checks and applies them like any other change, as the reviewer. A capture
+//! the user wrote about is reviewed right away, on its own, and the reviewer replies.
 
 use std::sync::Arc;
 
@@ -14,10 +15,10 @@ use uuid::fmt::Hyphenated;
 use crate::{
     AppState, actions,
     classify::Item,
-    db::{self, Answer, Capture, EventKind},
+    db::{self, Capture, EventKind, Message},
     error::AppError,
     events,
-    items::{self, Actor, ItemRecord, ItemState},
+    items::{self, Actor, Author, ItemChange, ItemRecord, ItemState},
     reviewer::{Change, ReviewAnswer},
 };
 
@@ -52,8 +53,17 @@ pub struct ReviewCapture {
     #[serde(flatten)]
     pub capture: Capture,
     pub items: Vec<ItemRecord>,
-    /// The user's answers to earlier questions on this capture.
-    pub answers: Vec<Answer>,
+    /// What happened to its items, oldest first.
+    pub changes: Vec<ItemChange>,
+    /// The conversation with the user, oldest first.
+    pub messages: Vec<Message>,
+}
+
+impl ReviewCapture {
+    /// The user's messages this review is the first to read.
+    pub fn new_messages(&self, review_id: i64) -> impl Iterator<Item = &Message> {
+        self.messages.iter().filter(move |m| m.author == Actor::User && m.review_id == Some(review_id))
+    }
 }
 
 #[derive(Serialize)]
@@ -92,14 +102,25 @@ pub async fn load_batch(state: &AppState, id: i64) -> Result<ReviewBatch, AppErr
     let mut captures = Vec::new();
     for capture in db::list_review_captures(&state.pool, id).await? {
         let items = items::list_for_capture(&state.pool, capture.id).await?;
-        let answers = db::list_answers(&state.pool, capture.id).await?;
-        captures.push(ReviewCapture { capture, items, answers });
+        let changes = items::list_changes_for_capture(&state.pool, capture.id).await?;
+        let messages = db::list_messages(&state.pool, capture.id).await?;
+        captures.push(ReviewCapture { capture, items, changes, messages });
     }
     Ok(ReviewBatch { review, captures })
 }
 
-/// Reviews pending captures every `interval`, or right away when `wake` is notified.
-pub async fn run(state: AppState, wake: Arc<Notify>) {
+/// Which captures a batch takes.
+#[derive(Clone, Copy)]
+enum Scope {
+    /// Those with a message of the user no review has read: the user waits for a reply.
+    Messages,
+    /// Every processed capture not yet reviewed.
+    All,
+}
+
+/// Reviews pending captures every `interval`, or right away when `wake` is notified. Captures the user
+/// wrote about are reviewed as soon as `replies` is notified, without waiting for the others.
+pub async fn run(state: AppState, wake: Arc<Notify>, replies: Arc<Notify>) {
     if !state.reviewer.is_enabled() {
         tracing::info!("no reviewer configured, captures will not be reviewed");
         return;
@@ -107,13 +128,26 @@ pub async fn run(state: AppState, wake: Arc<Notify>) {
     if let Err(error) = release_interrupted(&state).await {
         tracing::error!(error = %format!("{error:#}"), "could not release interrupted reviews");
     }
+    let mut next_pass = tokio::time::Instant::now();
     loop {
-        match review_pending(&state).await {
-            Ok(Some(id)) => tracing::info!(review = id, "review done"),
-            Ok(None) => {}
-            Err(error) => tracing::warn!(error = %format!("{error:#}"), "review failed"),
+        review_and_log(&state, Scope::Messages).await;
+        if tokio::time::Instant::now() >= next_pass {
+            review_and_log(&state, Scope::All).await;
+            next_pass = tokio::time::Instant::now() + state.config.review.interval;
         }
-        let _ = tokio::time::timeout(state.config.review.interval, wake.notified()).await;
+        tokio::select! {
+            () = tokio::time::sleep_until(next_pass) => {}
+            () = wake.notified() => next_pass = tokio::time::Instant::now(),
+            () = replies.notified() => {}
+        }
+    }
+}
+
+async fn review_and_log(state: &AppState, scope: Scope) {
+    match review_pending(state, scope).await {
+        Ok(Some(id)) => tracing::info!(review = id, "review done"),
+        Ok(None) => {}
+        Err(error) => tracing::warn!(error = %format!("{error:#}"), "review failed"),
     }
 }
 
@@ -132,6 +166,7 @@ async fn fail(conn: &mut SqliteConnection, id: i64, error: &str) -> sqlx::Result
     sqlx::query!("UPDATE captures SET review_id = NULL WHERE review_id = ?", id)
         .execute(&mut *conn)
         .await?;
+    db::release_messages(&mut *conn, id).await?;
     Ok(())
 }
 
@@ -149,10 +184,13 @@ async fn release_interrupted(state: &AppState) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Claims every processed capture not yet reviewed into a new batch.
-async fn create_batch(state: &AppState) -> anyhow::Result<Option<i64>> {
+/// Claims the captures of `scope` into a new batch, with the user's messages on them.
+async fn create_batch(state: &AppState, scope: Scope) -> anyhow::Result<Option<i64>> {
     let mut tx = state.pool.begin().await?;
-    let captures = db::list_unreviewed(&mut *tx).await?;
+    let captures = match scope {
+        Scope::Messages => db::list_unread(&mut *tx).await?,
+        Scope::All => db::list_unreviewed(&mut *tx).await?,
+    };
     if captures.is_empty() {
         return Ok(None);
     }
@@ -171,6 +209,7 @@ async fn create_batch(state: &AppState) -> anyhow::Result<Option<i64>> {
         sqlx::query!("UPDATE captures SET review_id = ? WHERE id = ?", id, capture.id)
             .execute(&mut *tx)
             .await?;
+        db::claim_messages(&mut *tx, capture.id, id).await?;
     }
     tx.commit().await?;
     state.notify(events::Change::Review { id });
@@ -180,8 +219,8 @@ async fn create_batch(state: &AppState) -> anyhow::Result<Option<i64>> {
     Ok(Some(id))
 }
 
-async fn review_pending(state: &AppState) -> anyhow::Result<Option<i64>> {
-    let Some(id) = create_batch(state).await? else { return Ok(None) };
+async fn review_pending(state: &AppState, scope: Scope) -> anyhow::Result<Option<i64>> {
+    let Some(id) = create_batch(state, scope).await? else { return Ok(None) };
     let started = std::time::Instant::now();
     let result = async {
         let batch = load_batch(state, id).await.map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -223,7 +262,7 @@ enum Outcome {
     Unchanged,
 }
 
-async fn apply_change(state: &AppState, entry: &ReviewCapture, change: Change) -> Result<Outcome, AppError> {
+async fn apply_change(state: &AppState, entry: &ReviewCapture, author: Author, change: Change) -> Result<Outcome, AppError> {
     let now = entry.capture.recorded_at.with_timezone(&state.config.timezone).naive_local();
     let owned = |item_id: i64| {
         entry
@@ -241,11 +280,11 @@ async fn apply_change(state: &AppState, entry: &ReviewCapture, change: Change) -
             if current.is_some_and(|current| serde_json::to_value(current).ok() == serde_json::to_value(&item).ok()) {
                 return Ok(Outcome::Unchanged);
             }
-            actions::update_item(state, Actor::Reviewer, item_id, &item, Some(&reason)).await?;
+            actions::update_item(state, author, item_id, &item, Some(&reason)).await?;
         }
         Change::Cancel { item_id, reason } => {
             owned(item_id)?;
-            actions::set_item_state(state, Actor::Reviewer, item_id, ItemState::Cancelled, Some(&reason)).await?;
+            actions::set_item_state(state, author, item_id, ItemState::Cancelled, Some(&reason)).await?;
         }
         Change::Add { reason, mut item } => {
             item.check(now);
@@ -269,18 +308,26 @@ async fn apply(state: &AppState, batch: &ReviewBatch, answer: ReviewAnswer) -> a
             tracing::warn!(capture = %capture_review.capture_id, "the reviewer answered about a capture outside the batch");
             continue;
         };
+        // The user wrote about it: the reviewer acts on their request, even on what they locked.
+        let author = Author { actor: Actor::Reviewer, asked_by_user: entry.new_messages(batch.review.id).next().is_some() };
         let mut applied = Vec::new();
         let mut refused = Vec::new();
         for change in capture_review.changes {
             let description = describe(&change);
-            match apply_change(state, entry, change).await {
+            match apply_change(state, entry, author, change).await {
                 Ok(Outcome::Applied) => applied.push(description),
                 Ok(Outcome::Unchanged) => {}
                 Err(error) => refused.push(format!("{description} : refusé ({error})")),
             }
         }
+        if let Some(reply) = capture_review.reply.as_deref().map(str::trim).filter(|r| !r.is_empty()) {
+            db::add_message(&state.pool, entry.capture.id, Actor::Reviewer, false, reply, Some(batch.review.id)).await?;
+        }
         if let Some(question) = capture_review.question.as_deref().filter(|q| !q.trim().is_empty()) {
-            actions::set_question(state, entry.capture.id, Some(question)).await.map_err(|e| anyhow::anyhow!("{e}"))?;
+            let mut conn = state.pool.acquire().await?;
+            actions::record_question(&mut conn, Actor::Reviewer, entry.capture.id, Some(question), Some(batch.review.id))
+                .await
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
         }
         if !applied.is_empty() || !refused.is_empty() {
             let message = match (applied.len(), refused.len()) {

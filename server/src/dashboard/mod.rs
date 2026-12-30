@@ -232,22 +232,22 @@ pub async fn clear_question(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<Response, AppError> {
-    actions::set_question(&state, id.hyphenated(), None).await?;
+    actions::set_question(&state, Actor::User, id.hyphenated(), None).await?;
     Ok(after_form(&headers, &format!("/captures/{id}")))
 }
 
 #[derive(Deserialize)]
-pub struct AnswerForm {
-    answer: String,
+pub struct MessageForm {
+    text: String,
 }
 
-pub async fn answer(
+pub async fn message(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
-    Form(form): Form<AnswerForm>,
+    Form(form): Form<MessageForm>,
 ) -> Result<Response, AppError> {
-    actions::answer_question(&state, id.hyphenated(), &form.answer).await?;
+    actions::send_message(&state, id.hyphenated(), &form.text).await?;
     Ok(after_form(&headers, &format!("/captures/{id}")))
 }
 

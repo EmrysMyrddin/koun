@@ -97,7 +97,8 @@ The actor always comes from the credentials or from the code path, never from th
 cannot pass itself off as the user.
 
 **The user wins.** Once the user changes an item, it is locked: the reviewer and agents can no longer
-modify it (the API answers `409`). Locked items are tagged "Vous" in the dashboard.
+modify it (the API answers `409`). Locked items are tagged "Vous" in the dashboard. The one exception is
+the reviewer acting on a message of the user that asks for the change.
 
 **Notes** are also written to the Obsidian vault when `KOUN_VAULT_DIR` is set, as
 `Koun/Inbox/<date> <title> (<id>).md` with a small front matter (`koun_item`, `recorded`, `tags`). The
@@ -110,8 +111,8 @@ Every `KOUN_REVIEW_INTERVAL_MINUTES` (30 by default), or on demand ("Relire main
 `POST /api/reviews/run`), the processed captures not yet reviewed are grouped into a **batch**. A batch
 gives the reviewer context: when a later message corrects an earlier one, it sees both.
 
-The reviewer (`KOUN_REVIEW_MODEL`) receives each transcript with its items and answers, again under a
-JSON schema, with a list of changes per capture:
+The reviewer (`KOUN_REVIEW_MODEL`) receives each transcript with its items, their history and the
+conversation with the user, again under a JSON schema, with a list of changes per capture:
 
 - **replace** a wrong item with the corrected one (its type may change);
 - **cancel** an item that should not exist;
@@ -119,6 +120,7 @@ JSON schema, with a list of changes per capture:
   instructions, since the agent never hears the audio;
 - ask the user a **question** when only they can decide, in particular when a message can be read two
   ways;
+- **reply** to the user's new messages;
 - and a **summary** for the user.
 
 koun applies the changes itself, as the `reviewer`, with the same checks as any other change: the item
@@ -127,9 +129,13 @@ identical to the current item is ignored. A refused change is recorded on the ca
 the others. The reviewer never touches the data directly, which is what makes it replaceable
 (`server/src/reviewer.rs`): any system that produces this answer can review.
 
-The user answers a question with a few words (`POST /api/captures/{id}/answer`). The answer is kept
-with its question, and the capture goes back to the pool: the next batch rereads it with the exchange and
-applies the answer.
+The user can write to the reviewer about any processed capture (`POST /api/captures/{id}/messages`): to
+answer its question in a few words, or later to correct or refine what koun decided. The capture is
+reviewed again right away, in a batch of its own, without waiting for the next pass: the user is waiting
+for the reply. A message written while the capture is still processed, or while a review reads it, waits
+for that to finish, then goes to the next review with every other unread message. A message on a failed capture takes the
+place of the audio: the user writes what they had said, and the reviewer makes the items from it. The reviewer sees which messages are new, applies them, even to items the user locked
+since the user asked, and replies in the conversation. Older messages stay in the history it reads.
 
 If the review fails (model unreachable, answer that does not match the schema), the batch is marked
 failed and its captures go back to the pool for the next round. A batch interrupted by a restart is

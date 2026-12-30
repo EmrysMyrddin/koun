@@ -36,7 +36,10 @@ pub async fn run(state: AppState, wake: Arc<Notify>) {
 async fn process(state: &AppState, capture: Capture) {
     let id = capture.id;
     tracing::info!(%id, "processing capture");
-    if let Err(error) = try_process(state, &capture).await {
+    let result = try_process(state, &capture).await;
+    // The user may have written about it meanwhile.
+    state.wake_replies.notify_one();
+    if let Err(error) = result {
         let message = format!("{error:#}");
         tracing::warn!(%id, error = %message, "capture failed");
         let saved = async {

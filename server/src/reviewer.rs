@@ -13,7 +13,7 @@ use serde_json::json;
 use crate::{
     classify::{self, Item},
     config::ReviewerConfig,
-    items::ItemState,
+    items::{Actor, ChangeAction, ItemState},
     llm::{ChatOptions, JsonAnswer, LlmClient},
     review::ReviewBatch,
 };
@@ -35,6 +35,8 @@ pub struct CaptureReview {
     pub changes: Vec<Change>,
     /// A short question in French when only the user can settle a doubt, otherwise null.
     pub question: Option<String>,
+    /// When the user wrote a new message about this capture: the answer to them, in French. Otherwise null.
+    pub reply: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
@@ -105,9 +107,10 @@ For each capture of the batch, in the order given, write one entry, even when no
 3. Settle doubts ("doubt"). If the transcript settles it, replace the item with "doubt": null. If only the user can answer, keep the doubt and ask a short "question" in French. Otherwise "question" is null.
 4. Requests the fast model cannot handle (research, writing an email or a message, changing a document or a list, contacting someone, anything with several steps) become an "add" of a "complex" item. An agent will do it without hearing the audio and without seeing the other messages, so "instructions" must be complete and self-contained, in French, with every useful detail of the message: who, what, what is already done, constraints, deadline. One complex item per task.
 5. When part of a message can be understood in two meaningfully different ways (who is concerned or invited, which day, what to say), do not pick one silently: ask the user a "question" that names both readings. If it concerns a task for an agent, still create it, and write the ambiguity into its instructions so that the agent follows the most likely reading, says which one it chose, and mentions the other.
-6. Never change items marked user_locked, done or cancelled.
-   When the user answered a question ("Sa réponse"), the answer settles it: apply it to the items, drop the doubts it settles, and do not ask it again.
-7. Do not touch what is right: never "replace" an item with an identical copy. No change at all is a perfectly good answer.
+6. Never change items marked user_locked, done or cancelled, unless a new message of the user asks for that change. "Historique" says who changed each item and why: do not undo what the user did.
+7. The user may write to you about a capture ("Échanges"). Their messages marked [NOUVEAU] are for you now: they answer your question, correct or refine what koun made of the message, or ask for more. They win over the transcript and over your earlier choices: apply them to the items ("replace", "cancel", "add", including a task for an agent), drop the doubts they settle, and do not ask again what they settle. Then write a "reply" to the user in French, one or two short sentences: what you changed, or why you changed nothing. Older messages were already handled: keep them in mind, do not apply them again. Without a new message, "reply" is null.
+   When there is no transcript (the recording failed or was empty), the user's messages say what they recorded: make the items from them, and copy "excerpt" from their words.
+8. Do not touch what is right: never "replace" an item with an identical copy. No change at all is a perfectly good answer.
 
 Item format: dates are written in French with their weekday, like "vendredi 2027-01-01", and with a time like "vendredi 2027-01-01 13:30". Copy them from the calendar; the weekday must match the date. A weekday said alone ("vendredi") is the next such day after the day of the recording. Reminders without a time: matin 09:00, midi 12:00, après-midi 14:00, soir 19:00, and 09:00 when no moment was said. "excerpt" copies the words of the transcript the item comes from.
 
@@ -137,19 +140,36 @@ pub fn user_prompt(batch: &ReviewBatch, tz: Tz) -> String {
         let capture = &entry.capture;
         let recorded = capture.recorded_at.with_timezone(&tz);
         let transcript = capture.transcript.as_deref().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
+        let transcript = match (transcript.is_empty(), &capture.error) {
+            (false, _) => format!("« {transcript} »"),
+            (true, Some(error)) => format!("aucune, le traitement a échoué ({error})."),
+            (true, None) => "aucune parole détectée.".to_owned(),
+        };
         let _ = write!(
             out,
-            "\n### Capture {}\nEnregistrée le {} {} à {}.\nTranscription : « {transcript} »\n",
+            "\n### Capture {}\nEnregistrée le {} {} à {}.\nTranscription : {transcript}\n",
             capture.id,
             classify::weekday_fr(chrono::Datelike::weekday(&recorded)),
             recorded.format("%Y-%m-%d"),
             recorded.format("%H:%M"),
         );
         if let Some(question) = &capture.question {
-            let _ = writeln!(out, "Question déjà posée à l'utilisateur : {question}");
+            let _ = writeln!(out, "Question encore ouverte : {question}");
         }
-        for answer in &entry.answers {
-            let _ = writeln!(out, "Question posée à l'utilisateur : {}\nSa réponse : {}", answer.question, answer.answer);
+        if !entry.messages.is_empty() {
+            out.push_str("Échanges :\n");
+            for message in &entry.messages {
+                let at = message.at.with_timezone(&tz).format("%Y-%m-%d %H:%M");
+                let who = match (message.author, message.question) {
+                    (Actor::User, _) if message.review_id == Some(batch.review.id) => "[NOUVEAU] L'utilisateur",
+                    (Actor::User, _) => "L'utilisateur",
+                    (Actor::Reviewer, true) => "Toi, question",
+                    (Actor::Reviewer, false) => "Toi",
+                    (_, true) => "Un agent, question",
+                    (_, false) => "Un agent",
+                };
+                let _ = writeln!(out, "- {who} ({at}) : « {} »", message.text);
+            }
         }
         out.push_str("Éléments :\n");
         if entry.items.is_empty() {
@@ -159,6 +179,27 @@ pub fn user_prompt(batch: &ReviewBatch, tz: Tz) -> String {
             let json = serde_json::to_string(&record.item.0).unwrap_or_default();
             let lock = if record.user_locked { ", user_locked" } else { "" };
             let _ = writeln!(out, "- id {} ({}{lock}) : {json}", record.id, state_label(record.state));
+        }
+        if !entry.changes.is_empty() {
+            out.push_str("Historique :\n");
+            for change in &entry.changes {
+                let at = change.at.with_timezone(&tz).format("%Y-%m-%d %H:%M");
+                let action = match change.action {
+                    ChangeAction::Created => "créé",
+                    ChangeAction::Updated => "modifié",
+                    ChangeAction::Completed => "fait",
+                    ChangeAction::Cancelled => "annulé",
+                    ChangeAction::Reopened => "rouvert",
+                };
+                let who = match change.actor {
+                    Actor::User => "l'utilisateur",
+                    Actor::Classifier => "le tri rapide",
+                    Actor::Reviewer => "toi",
+                    Actor::Agent => "un agent",
+                };
+                let reason = change.reason.as_deref().map(|r| format!(" — {r}")).unwrap_or_default();
+                let _ = writeln!(out, "- {at} : id {} {action} par {who}{reason}", change.item_id);
+            }
         }
     }
     out
@@ -174,7 +215,7 @@ mod tests {
             {"action": "replace", "item_id": 83, "reason": "Vendredi après-midi, pas jeudi", "item": {"type": "reminder", "excerpt": "x", "title": "Appeler Gwen", "at": "vendredi 2027-01-01 14:00", "insistence": "normal", "doubt": null}},
             {"action": "cancel", "item_id": 84, "reason": "Doublon"},
             {"action": "add", "reason": "Demande d'écrire un mail", "item": {"type": "complex", "excerpt": "x", "title": "Écrire à Gwen", "instructions": "…", "doubt": null}}
-        ], "question": null}], "summary": "Un rappel corrigé."}"#;
+        ], "question": null, "reply": "C'est corrigé : vendredi après-midi."}], "summary": "Un rappel corrigé."}"#;
         let answer: ReviewAnswer = serde_json::from_str(answer).unwrap();
         assert_eq!(answer.captures[0].changes.len(), 3);
         assert!(matches!(answer.captures[0].changes[2], Change::Add { item: Item::Complex(_), .. }));

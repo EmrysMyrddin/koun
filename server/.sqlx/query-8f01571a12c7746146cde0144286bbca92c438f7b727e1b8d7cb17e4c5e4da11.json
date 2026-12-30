@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!\", at AS \"at: DateTime<Utc>\", author AS \"author: Actor\", question AS \"question: bool\", text,\n                  review_id\n           FROM capture_messages WHERE capture_id = ? ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "capture_messages",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "at: DateTime<Utc>",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "capture_messages",
+            "name": "at"
+          }
+        }
+      },
+      {
+        "name": "author: Actor",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "capture_messages",
+            "name": "author"
+          }
+        }
+      },
+      {
+        "name": "question: bool",
+        "ordinal": 3,
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "capture_messages",
+            "name": "question"
+          }
+        }
+      },
+      {
+        "name": "text",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "capture_messages",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "name": "review_id",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "capture_messages",
+            "name": "review_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "8f01571a12c7746146cde0144286bbca92c438f7b727e1b8d7cb17e4c5e4da11"
+}

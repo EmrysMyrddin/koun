@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO capture_messages (capture_id, at, author, question, text, review_id) VALUES (?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "d4eed6825b5851d147185bb035daae9dad60c3965e918096a0d8facf9928ce27"
+}

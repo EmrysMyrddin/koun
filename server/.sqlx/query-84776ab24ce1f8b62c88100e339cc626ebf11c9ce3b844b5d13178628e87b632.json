@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE capture_messages SET review_id = ? WHERE capture_id = ? AND author = 'user' AND review_id IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "84776ab24ce1f8b62c88100e339cc626ebf11c9ce3b844b5d13178628e87b632"
+}

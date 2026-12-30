@@ -81,7 +81,7 @@ fn all_done(plan: &Now) -> bool {
 /// An open question of the reviewer, with the field to answer it.
 fn ask(question: &now::Question, clock: &Clock) -> Html {
     let recorded = question.recorded_at.with_timezone(&clock.tz);
-    let action = format!("/captures/{}/answer", question.capture_id);
+    let action = format!("/captures/{}/message", question.capture_id);
     html! {
         div class="ask" {
             (icon("question"))
@@ -89,7 +89,7 @@ fn ask(question: &now::Question, clock: &Clock) -> Html {
                 a href={ "/captures/" (question.capture_id) } { (question.question) }
                 span class="hint" { "Le relecteur demande · " (fr::source(recorded, clock.today())) }
                 (post_form(&action, "answer-inline", html! {
-                    input class="input" name="answer" placeholder="Votre réponse…" aria-label="Votre réponse" autocomplete="off" required;
+                    input class="input" name="text" placeholder="Votre réponse…" aria-label="Votre réponse" autocomplete="off" required;
                     button class="btn btn-sm btn-primary" type="submit" { "Répondre" }
                 }))
             }

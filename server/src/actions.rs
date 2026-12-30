@@ -10,7 +10,7 @@ use crate::{
     db::{self, CaptureStatus, EventKind},
     error::AppError,
     events::Change,
-    items::{self, Actor, ItemKind, ItemRecord, ItemState},
+    items::{self, Actor, Author, ItemKind, ItemRecord, ItemState},
     vault,
 };
 
@@ -70,13 +70,13 @@ pub async fn create_items(
 
 pub async fn update_item(
     state: &AppState,
-    actor: Actor,
+    author: impl Into<Author>,
     id: i64,
     item: &Item,
     reason: Option<&str>,
 ) -> Result<ItemRecord, AppError> {
     let mut tx = state.pool.begin().await?;
-    let record = items::update(&mut tx, id, item, actor, reason).await?;
+    let record = items::update(&mut tx, id, item, author, reason).await?;
     if let Some(capture_id) = record.capture_id {
         db::refresh_status(&mut tx, capture_id).await?;
     }
@@ -87,14 +87,16 @@ pub async fn update_item(
 
 pub async fn set_item_state(
     state: &AppState,
-    actor: Actor,
+    author: impl Into<Author>,
     id: i64,
     item_state: ItemState,
     reason: Option<&str>,
 ) -> Result<ItemRecord, AppError> {
+    let author = author.into();
+    let actor = author.actor;
     let mut tx = state.pool.begin().await?;
     let before = items::find(&mut *tx, id).await?.ok_or(AppError::NotFound)?.state;
-    let record = items::set_state(&mut tx, id, item_state, actor, reason).await?;
+    let record = items::set_state(&mut tx, id, item_state, author, reason).await?;
     // An agent task closed by someone else: the agent stops. Reopened: it gets it back.
     let task_changed = record.kind == ItemKind::Complex && actor != Actor::Agent && before != record.state;
     if task_changed {
@@ -114,47 +116,68 @@ pub async fn set_item_state(
     Ok(record)
 }
 
-/// Sets or clears the question for the user on a capture.
-pub async fn set_question(state: &AppState, capture_id: Hyphenated, question: Option<&str>) -> Result<(), AppError> {
-    let question = question.map(str::trim).filter(|q| !q.is_empty());
+/// Sets or clears the question for the user on a capture. A question asked also goes into the
+/// conversation, from `author`.
+pub async fn set_question(state: &AppState, author: Actor, capture_id: Hyphenated, question: Option<&str>) -> Result<(), AppError> {
     let mut tx = state.pool.begin().await?;
-    if !db::set_question(&mut *tx, capture_id, question).await? {
+    record_question(&mut tx, author, capture_id, question, None).await?;
+    tx.commit().await?;
+    state.notify(Change::Capture { id: capture_id });
+    Ok(())
+}
+
+pub(crate) async fn record_question(
+    conn: &mut SqliteConnection,
+    author: Actor,
+    capture_id: Hyphenated,
+    question: Option<&str>,
+    review_id: Option<i64>,
+) -> Result<(), AppError> {
+    let question = question.map(str::trim).filter(|q| !q.is_empty());
+    if !db::set_question(&mut *conn, capture_id, question).await? {
         return Err(AppError::NotFound);
     }
-    let message = match question {
-        Some(question) => format!("Question : {question}"),
+    let event = match question {
+        Some(question) => {
+            db::add_message(&mut *conn, capture_id, author, true, question, review_id).await?;
+            format!("Question : {question}")
+        }
         None => "Question réglée".to_owned(),
     };
-    db::add_event(&mut *tx, capture_id, EventKind::Action, &message, None).await?;
-    db::refresh_status(&mut tx, capture_id).await?;
-    tx.commit().await?;
-    state.notify(Change::Capture { id: capture_id });
+    db::add_event(&mut *conn, capture_id, EventKind::Action, &event, None).await?;
+    db::refresh_status(conn, capture_id).await?;
     Ok(())
 }
 
-/// Answers the reviewer's open question. The question is closed and the capture goes back to the
-/// reviewer, which rereads it with the answer at its next pass.
-pub async fn answer_question(state: &AppState, capture_id: Hyphenated, answer: &str) -> Result<(), AppError> {
+/// The user writes to the reviewer about a capture: to answer its question, or to correct or refine what
+/// koun made of the message. The open question is closed, and the reviewer reads the capture again with
+/// the whole conversation and replies: right away, or as soon as its processing or review is over.
+pub async fn send_message(state: &AppState, capture_id: Hyphenated, text: &str) -> Result<(), AppError> {
+    if !state.reviewer.is_enabled() {
+        return Err(AppError::Conflict("no reviewer is configured to read the message".into()));
+    }
     let mut tx = state.pool.begin().await?;
-    record_answer(&mut tx, capture_id, answer).await?;
+    record_message(&mut tx, capture_id, text).await?;
     tx.commit().await?;
     state.notify(Change::Capture { id: capture_id });
+    state.wake_replies.notify_one();
     Ok(())
 }
 
-async fn record_answer(conn: &mut SqliteConnection, capture_id: Hyphenated, answer: &str) -> Result<(), AppError> {
-    let answer = answer.trim();
-    if answer.is_empty() {
-        return Err(AppError::BadRequest("the answer is empty".into()));
+async fn record_message(conn: &mut SqliteConnection, capture_id: Hyphenated, text: &str) -> Result<(), AppError> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(AppError::BadRequest("the message is empty".into()));
     }
     let capture = db::find_capture(&mut *conn, capture_id).await?.ok_or(AppError::NotFound)?;
-    let question = capture
-        .question
-        .ok_or_else(|| AppError::Conflict("this capture has no open question".into()))?;
-    db::add_answer(&mut *conn, capture_id, &question, answer).await?;
+    if capture.status == CaptureStatus::Failed {
+        // Nothing could be made of the audio: what the user writes takes its place, and the reviewer
+        // makes the items from it.
+        db::set_status(&mut *conn, capture_id, CaptureStatus::NeedsReview).await?;
+    }
+    db::add_message(&mut *conn, capture_id, Actor::User, false, text, None).await?;
     db::set_question(&mut *conn, capture_id, None).await?;
-    db::send_back_to_review(&mut *conn, capture_id).await?;
-    db::add_event(&mut *conn, capture_id, EventKind::Action, &format!("Réponse : {answer}"), None).await?;
+    db::add_event(&mut *conn, capture_id, EventKind::Action, &format!("Message : {text}"), None).await?;
     db::refresh_status(conn, capture_id).await?;
     Ok(())
 }
@@ -211,7 +234,7 @@ mod tests {
     use crate::db::NewCapture;
 
     #[tokio::test]
-    async fn an_answer_closes_the_question_and_sends_the_capture_back_to_review() {
+    async fn a_message_is_read_once_the_capture_is_processed_and_not_under_review() {
         let pool = db::test_pool().await;
         let id = uuid::Uuid::new_v4().hyphenated();
         let new = NewCapture {
@@ -222,30 +245,74 @@ mod tests {
         };
         db::insert_capture(&pool, &new).await.unwrap();
         let mut conn = pool.acquire().await.unwrap();
+        let unread = async |conn: &mut SqliteConnection| db::list_unread(&mut *conn).await.unwrap().iter().map(|c| c.id).collect::<Vec<_>>();
 
-        let error = record_answer(&mut conn, id, "le 8").await.unwrap_err();
-        assert!(matches!(error, AppError::Conflict(_)), "no question yet: {error}");
+        record_message(&mut conn, id, "c'est pour lundi").await.unwrap();
+        assert!(unread(&mut conn).await.is_empty(), "read once processed");
 
-        let review = sqlx::query!("INSERT INTO reviews (created_at, status, reviewer) VALUES ('2026-12-29', 'done', 'x')")
+        let done = sqlx::query!("INSERT INTO reviews (created_at, status, reviewer) VALUES ('2026-12-29', 'done', 'x')")
             .execute(&mut *conn)
             .await
             .unwrap()
             .last_insert_rowid();
-        sqlx::query!("UPDATE captures SET status = 'needs_review', review_id = ?, question = 'Le 1er ou le 8 ?' WHERE id = ?", review, id)
+        sqlx::query!("UPDATE captures SET status = 'done', review_id = ? WHERE id = ?", done, id)
             .execute(&mut *conn)
             .await
             .unwrap();
-        assert!(matches!(record_answer(&mut conn, id, "  ").await, Err(AppError::BadRequest(_))));
+        assert_eq!(unread(&mut conn).await, [id], "reviewed, but not since the message");
+        db::claim_messages(&mut *conn, id, done).await.unwrap();
+        assert!(unread(&mut conn).await.is_empty());
 
-        record_answer(&mut conn, id, " le 8 ").await.unwrap();
+        record_question(&mut conn, Actor::Reviewer, id, Some("Le 1er ou le 8 ?"), Some(done)).await.unwrap();
+        assert!(matches!(record_message(&mut conn, id, "  ").await, Err(AppError::BadRequest(_))));
+
+        // Written while a review runs: closes the question, and is read by the next review.
+        let running = sqlx::query!("INSERT INTO reviews (created_at, status, reviewer) VALUES ('2026-12-30', 'submitted', 'x')")
+            .execute(&mut *conn)
+            .await
+            .unwrap()
+            .last_insert_rowid();
+        sqlx::query!("UPDATE captures SET review_id = ? WHERE id = ?", running, id)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        record_message(&mut conn, id, " le 8 ").await.unwrap();
         let capture = db::find_capture(&mut *conn, id).await.unwrap().unwrap();
-        assert_eq!(capture.question, None);
-        assert_eq!(capture.review_id, None);
-        let unreviewed = db::list_unreviewed(&mut *conn).await.unwrap();
-        assert_eq!(unreviewed.iter().map(|c| c.id).collect::<Vec<_>>(), [id]);
-        let answers = db::list_answers(&mut *conn, id).await.unwrap();
-        assert_eq!(answers.len(), 1);
-        assert_eq!((answers[0].question.as_str(), answers[0].answer.as_str()), ("Le 1er ou le 8 ?", "le 8"));
+        assert_eq!((capture.question, capture.review_id), (None, Some(running)));
+        assert!(unread(&mut conn).await.is_empty(), "the review is running");
+        sqlx::query!("UPDATE reviews SET status = 'done' WHERE id = ?", running)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        assert_eq!(unread(&mut conn).await, [id]);
+
+        let messages = db::list_messages(&mut *conn, id).await.unwrap();
+        let summary: Vec<_> = messages.iter().map(|m| (m.author, m.question, m.text.as_str(), m.is_unread())).collect();
+        assert_eq!(
+            summary,
+            [
+                (Actor::User, false, "c'est pour lundi", false),
+                (Actor::Reviewer, true, "Le 1er ou le 8 ?", false),
+                (Actor::User, false, "le 8", true)
+            ]
+        );
+
+        // A review takes the message; if it fails, the next one reads it again.
+        db::claim_messages(&mut *conn, id, running).await.unwrap();
+        assert!(!db::list_messages(&mut *conn, id).await.unwrap()[2].is_unread());
+        db::release_messages(&mut *conn, running).await.unwrap();
+        assert!(db::list_messages(&mut *conn, id).await.unwrap()[2].is_unread());
+
+        // On a failed capture, the message says what the audio did not: the reviewer makes the items from it.
+        db::claim_messages(&mut *conn, id, running).await.unwrap();
+        sqlx::query!("UPDATE captures SET status = 'failed' WHERE id = ?", id)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        record_message(&mut conn, id, "Rappelle-moi d'appeler Gwen demain").await.unwrap();
+        let capture = db::find_capture(&mut *conn, id).await.unwrap().unwrap();
+        assert_ne!(capture.status, CaptureStatus::Failed);
+        assert_eq!(unread(&mut conn).await, [id]);
     }
 
     #[tokio::test]

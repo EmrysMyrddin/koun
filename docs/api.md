@@ -21,7 +21,7 @@ own task while it is active (the user may have reopened it to have it done again
 | 401 | Missing or wrong key |
 | 403 | The agent key on a dashboard page, or on a request only the user may make |
 | 404 | Unknown capture or item |
-| 409 | Conflict: an item the user changed, touched by an agent; an answer to a capture without an open question |
+| 409 | Conflict: an item the user changed, touched by an agent; a message without a reviewer |
 | 413 | Upload too large (> 50 MB) |
 | 422 | JSON body that does not match the expected shape (message says where) |
 
@@ -36,7 +36,7 @@ own task while it is active (the user may have reopened it to have it done again
 | `POST /api/captures/{id}/retry` | | `202`: transcribe and classify again from scratch |
 | `DELETE /api/captures/{id}` | | `204`: deletes a capture whose processing failed, with its audio and history (`409` for any other capture, `403` with the agent key) |
 | `POST /api/captures/{id}/question` | `{"question": null}` | `204`: clears the question |
-| `POST /api/captures/{id}/answer` | `{"answer": "le 8"}` | `204`: answers the open question, see below |
+| `POST /api/captures/{id}/messages` | `{"text": "le 8"}` | `202`: writes to the reviewer about the capture, see below |
 | `POST /api/captures/{id}/items` | `{"item": Item, "reason": "…"}` | `201`, `{"id": 42}` |
 | `PUT /api/items/{id}` | `{"item": Item, "reason": "…"}` | `ItemRecord` |
 | `GET /api/items?from=2026-12-28&to=2027-02-07` | | `[ItemRecord]` dated in the range, see below |
@@ -104,8 +104,10 @@ curl -H "Authorization: Bearer $KEY" \
 ## CaptureDetail
 
 A `Capture` with four more fields: `items` (`[ItemRecord]`), `changes` (history of the items),
-`events` (history of the capture) and `answers` (the user's answers to the reviewer, oldest first:
-`{"at": …, "question": "Le 1er ou le 8 ?", "answer": "le 8"}`).
+`events` (history of the capture) and `messages` (the conversation with the reviewer, oldest first:
+`{"id": 3, "at": …, "author": "user", "question": false, "text": "le 8", "review_id": null}`). `author` is
+an actor; `question` is true when the message asks the user something. `review_id` is, for the user's
+messages, the review that read it (`null` until then), and for the others the review that wrote it.
 
 ```json
 {
@@ -182,11 +184,16 @@ Dates are **local time of the user, without offset**, written with their French 
 
 Parse them by dropping the first word; the weekday is redundant (it exists to catch model mistakes).
 
-## Answering a question: `POST /api/captures/{id}/answer`
+## Writing to the reviewer: `POST /api/captures/{id}/messages`
 
-Closes the reviewer's open question (`409` if there is none, `400` if the answer is empty), keeps the
-exchange in `answers`, and puts the capture back in the reviewer's queue. The reviewer rereads it with the
-answer at its next pass, or right away after `POST /api/reviews/run`.
+The user's key only (`403` with the agent key). The message answers the open question, corrects what koun
+made of the capture, or asks for more. It closes the open question, if any, and the reviewer reads the
+capture on its own, with its whole history: items, their changes and the conversation. That is right
+away, or, for a message written while the capture is processed or reviewed, right after. Messages are
+never refused for that: every unread one goes to the next review. The reviewer applies what they ask,
+even on items the user locked, and adds its reply to `messages`; a `capture` event announces it. `400` if
+the text is empty, `409` if no reviewer is configured. On a failed capture, the message says what the audio
+did not: the capture leaves `failed` for `needs_review`, and the reviewer makes the items from the message.
 
 ## What is left to do: `GET /api/now`
 
@@ -234,7 +241,7 @@ instead of polling. Each event says what changed, not how:
 
 | Event | Data | Sent when |
 |---|---|---|
-| `capture` | `{"type": "capture", "id": "58925cdd-…"}` | its status, transcript, question, answers or journal changed |
+| `capture` | `{"type": "capture", "id": "58925cdd-…"}` | its status, transcript, question, messages or journal changed |
 | `item` | `{"type": "item", "id": 72, "capture_id": "58925cdd-…"}` | an item was created or changed (`capture_id` may be `null`) |
 | `review` | `{"type": "review", "id": 6}` | a review batch started or ended |
 | `resync` | `{}` | the client was too slow and missed events: reload everything |

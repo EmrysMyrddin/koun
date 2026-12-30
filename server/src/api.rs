@@ -16,7 +16,7 @@ use uuid::{Uuid, fmt::Hyphenated};
 use crate::{
     AppState, actions,
     classify::Item,
-    db::{self, Answer, Capture, CaptureEvent, NewCapture},
+    db::{self, Capture, CaptureEvent, Message, NewCapture},
     error::AppError,
     events::Change,
     items::{self, Actor, ItemChange, ItemRecord, ItemState},
@@ -191,7 +191,7 @@ pub struct CaptureDetail {
     items: Vec<ItemRecord>,
     changes: Vec<ItemChange>,
     events: Vec<CaptureEvent>,
-    answers: Vec<Answer>,
+    messages: Vec<Message>,
 }
 
 pub async fn get_capture(
@@ -203,8 +203,8 @@ pub async fn get_capture(
     let items = items::list_for_capture(&state.pool, id).await?;
     let changes = items::list_changes_for_capture(&state.pool, id).await?;
     let events = db::list_events(&state.pool, id).await?;
-    let answers = db::list_answers(&state.pool, id).await?;
-    Ok(Json(CaptureDetail { capture, items, changes, events, answers }))
+    let messages = db::list_messages(&state.pool, id).await?;
+    Ok(Json(CaptureDetail { capture, items, changes, events, messages }))
 }
 
 /// Transcribes and classifies the capture again, replacing its previous items.
@@ -307,26 +307,31 @@ pub struct QuestionInput {
 /// Sets the question the user must answer on a capture; `null` clears it.
 pub async fn set_question(
     State(state): State<AppState>,
+    Extension(actor): Extension<Actor>,
     Path(capture_id): Path<String>,
     Json(input): Json<QuestionInput>,
 ) -> Result<StatusCode, AppError> {
-    actions::set_question(&state, parse_id(&capture_id)?, input.question.as_deref()).await?;
+    actions::set_question(&state, actor, parse_id(&capture_id)?, input.question.as_deref()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
-pub struct AnswerInput {
-    answer: String,
+pub struct MessageInput {
+    text: String,
 }
 
-/// Answers the reviewer's open question on a capture; 409 if there is none.
-pub async fn answer_question(
+/// The user writes to the reviewer about a capture, which reads it right away and replies.
+pub async fn send_message(
     State(state): State<AppState>,
+    Extension(actor): Extension<Actor>,
     Path(capture_id): Path<String>,
-    Json(input): Json<AnswerInput>,
+    Json(input): Json<MessageInput>,
 ) -> Result<StatusCode, AppError> {
-    actions::answer_question(&state, parse_id(&capture_id)?, &input.answer).await?;
-    Ok(StatusCode::NO_CONTENT)
+    if actor != Actor::User {
+        return Err(AppError::Forbidden("only the user writes to the reviewer".into()));
+    }
+    actions::send_message(&state, parse_id(&capture_id)?, &input.text).await?;
+    Ok(StatusCode::ACCEPTED)
 }
 
 /// What is left to do, grouped by when.

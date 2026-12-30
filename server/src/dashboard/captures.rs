@@ -12,7 +12,7 @@ use super::{Clock, Nav, actor_name, fr, icon, icon_with_class, is_processing, ki
 use crate::{
     AppState,
     classify::{Insistence, Item},
-    db::{self, Answer, Capture, CaptureEvent, CaptureStatus, EventKind},
+    db::{self, Capture, CaptureEvent, CaptureStatus, EventKind, Message},
     error::AppError,
     items::{self, Actor, ChangeAction, ItemChange, ItemKind, ItemRecord, ItemState},
     review::{self, Review, ReviewStatus},
@@ -166,7 +166,7 @@ struct Detail {
     records: Vec<ItemRecord>,
     changes: Vec<ItemChange>,
     events: Vec<CaptureEvent>,
-    answers: Vec<Answer>,
+    messages: Vec<Message>,
     review: Option<Review>,
     /// How many captures the review covered, this one included.
     batch_size: usize,
@@ -189,7 +189,7 @@ pub async fn capture(State(state): State<AppState>, Path(id): Path<Uuid>) -> Res
         records: items::list_for_capture(&state.pool, id).await?,
         changes: items::list_changes_for_capture(&state.pool, id).await?,
         events: db::list_events(&state.pool, id).await?,
-        answers: db::list_answers(&state.pool, id).await?,
+        messages: db::list_messages(&state.pool, id).await?,
         capture,
         review,
         batch_size,
@@ -204,8 +204,6 @@ fn detail_content(detail: &Detail, clock: &Clock) -> Html {
     let capture = &detail.capture;
     let recorded = clock.local(recorded(capture));
     let heading = format!("{}, {}", fr::capitalize(&fr::long_date(recorded.date_naive(), clock.today())), recorded.format("%H:%M"));
-    // Answered, and back in the reviewer's queue.
-    let answer_pending = capture.question.is_none() && capture.review_id.is_none() && detail.reviewer && !detail.answers.is_empty();
     html! {
         a class="back" href="/captures" { (icon("back")) "Captures" }
         div class="detail-head" {
@@ -232,12 +230,14 @@ fn detail_content(detail: &Detail, clock: &Clock) -> Html {
                         hx-confirm="Supprimer ce message et son audio ? Ce n'est pas réversible." {
                         button class="btn btn-cancel" type="submit" { (icon("trash")) "Supprimer" }
                     }
-                    span class="hint" { "Relancer garde l'audio. Supprimer, si le message ne contient rien d'utile." }
+                    span class="hint" {
+                        "Relancer garde l'audio. Supprimer, si le message ne contient rien d'utile."
+                        @if detail.reviewer { " Ou écrivez plus bas ce que vous vouliez dire : le relecteur s'en charge." }
+                    }
                 }
             }
         }
         @if let Some(question) = &capture.question { (question_callout(capture.id, question)) }
-        @if answer_pending { (answered_callout(&detail.answers)) }
 
         h2 class="section-title" { "Message" }
         div class="card" {
@@ -253,17 +253,6 @@ fn detail_content(detail: &Detail, clock: &Clock) -> Html {
                     }
                 }
             }
-            @if !answer_pending {
-                @for answer in &detail.answers {
-                    div class="review-note" {
-                        (icon("question"))
-                        div {
-                            span class="who" { "Le relecteur a demandé : " (answer.question) }
-                            "Vous avez répondu : « " (answer.answer) " »"
-                        }
-                    }
-                }
-            }
         }
 
         @if !detail.records.is_empty() {
@@ -275,6 +264,8 @@ fn detail_content(detail: &Detail, clock: &Clock) -> Html {
                 }
             }
         }
+
+        (conversation(detail, clock))
 
         h2 class="section-title" { "Coulisses" }
         div class="analyses" {
@@ -321,6 +312,7 @@ fn transcript(capture: &Capture) -> Html {
         Some(text) if !text.trim().is_empty() => html! { p class="transcript" { (text) } },
         Some(_) => html! { p class="transcript pending" { "Aucune parole détectée." } },
         None if is_processing(capture.status) => html! { p class="transcript pending" { "La transcription arrive dans quelques secondes…" } },
+        None if capture.error.is_some() => html! { p class="transcript pending" { "Pas de transcription : le traitement a échoué." } },
         None => html! { p class="transcript pending" { "Pas encore de transcription." } },
     }
 }
@@ -330,9 +322,9 @@ fn question_callout(capture_id: Hyphenated, question: &str) -> Html {
         section class="callout" {
             div class="callout-title" { (icon("question")) "Le relecteur vous demande" }
             p class="callout-body" { (question) }
-            // The answer goes back to the reviewer with the message, at its next pass.
-            (post_form(&format!("/captures/{capture_id}/answer"), "answer", html! {
-                textarea class="input" name="answer" rows="2" placeholder="Votre réponse… (par exemple « le 8 »)" aria-label="Votre réponse" required {}
+            // The answer is a message to the reviewer, which reads it right away.
+            (post_form(&format!("/captures/{capture_id}/message"), "answer", html! {
+                textarea class="input" name="text" rows="2" placeholder="Votre réponse… (par exemple « le 8 »)" aria-label="Votre réponse" required {}
                 div class="answer-actions" {
                     button class="btn btn-primary" type="submit" { (icon("send")) "Répondre" }
                 }
@@ -344,19 +336,57 @@ fn question_callout(capture_id: Hyphenated, question: &str) -> Html {
     }
 }
 
-fn answered_callout(answers: &[Answer]) -> Html {
+/// The conversation with the reviewer, and the field to write to it: a correction, a detail, a request.
+fn conversation(detail: &Detail, clock: &Clock) -> Html {
+    let capture = &detail.capture;
+    let open = detail.reviewer;
+    if !open && detail.messages.is_empty() {
+        return Html::default();
+    }
+    // The user's last message, not answered yet: waiting for the review, or being read.
+    let waiting = detail.messages.last().is_some_and(|last| {
+        last.author == Actor::User
+            && (last.review_id.is_none()
+                || detail.review.as_ref().is_some_and(|r| r.status == ReviewStatus::Submitted && Some(r.id) == last.review_id))
+    });
     html! {
-        section class="callout info" {
-            div class="callout-title" { (icon("check")) "Réponse enregistrée" }
-            div class="exchange" {
-                @for answer in answers {
-                    p class="q" { (answer.question) }
-                    p class="a" { (answer.answer) }
+        h2 class="section-title" { "Échanges avec le relecteur" }
+        div class="card conversation" {
+            @if detail.messages.is_empty() {
+                p class="hint" {
+                    "Une erreur, un détail en plus, autre chose à faire ? Écrivez-le ici : le relecteur reprend le message "
+                    "avec tout son historique, corrige et vous répond."
+                }
+            } @else {
+                div class="exchange" {
+                    @for message in &detail.messages {
+                        @let mine = message.author == Actor::User;
+                        div class=(if mine { "msg a" } else { "msg q" }) {
+                            p { (message.text) }
+                            small {
+                                (if mine { "Vous" } else { actor_name(message.author) })
+                                @if message.question { " · question" }
+                                " · " (clock.moment(message.at))
+                            }
+                        }
+                    }
                 }
             }
-            div class="callout-actions spaced" {
-                span class="hint" { "Le relecteur en tiendra compte à son prochain passage." }
-                (post_button("/reviews/run", "btn btn-sm", "Relire maintenant", html! { (icon("sparkles")) "Relire maintenant" }))
+            @if waiting {
+                p class="thinking" {
+                    (icon_with_class("loader", "icon spin"))
+                    @if is_processing(capture.status) { "Le relecteur lira votre message une fois le traitement fini…" }
+                    @else { "Le relecteur lit votre message…" }
+                }
+            }
+            @if open {
+                (post_form(&format!("/captures/{}/message", capture.id), "answer", html! {
+                    textarea class="input" name="text" rows="2" placeholder="Corriger, préciser, demander autre chose…"
+                        aria-label="Votre message au relecteur" required {}
+                    div class="answer-actions" {
+                        button class="btn btn-primary" type="submit" { (icon("send")) "Envoyer" }
+                    }
+                }))
             }
         }
     }

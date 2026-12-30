@@ -1733,10 +1733,15 @@ a.day:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .answer-inline .input { flex: 1; min-width: 0; padding: .4rem .7rem; }
 .icon-btn { padding-inline: .55rem; }
 
-.exchange { display: flex; flex-direction: column; gap: .4rem; margin-top: .7rem; font-size: .95rem; }
-.exchange p { max-width: 85%; padding: .5rem .75rem; border-radius: .9rem; }
-.exchange .q { align-self: flex-start; border-bottom-left-radius: .25rem; background: var(--surface); }
-.exchange .a { align-self: flex-end; border-bottom-right-radius: .25rem; background: var(--accent); color: #fff; }
+.exchange { display: flex; flex-direction: column; gap: .6rem; font-size: .95rem; }
+.exchange .msg { display: flex; flex-direction: column; gap: .2rem; max-width: 85%; }
+.exchange .msg p { padding: .5rem .75rem; border-radius: .9rem; white-space: pre-wrap; }
+.exchange .msg small { padding-inline: .4rem; color: var(--muted); font-size: .75rem; }
+.exchange .q { align-self: flex-start; }
+.exchange .q p { border-bottom-left-radius: .25rem; background: var(--surface-2); }
+.exchange .a { align-self: flex-end; align-items: flex-end; }
+.exchange .a p { border-bottom-right-radius: .25rem; background: var(--accent); color: #fff; }
+.conversation .thinking { display: flex; align-items: center; gap: .4rem; margin-top: .7rem; color: var(--muted); font-size: .88rem; }
 
 /* ======================================================================
    Dashboard: classes for what the mockups wrote inline, and live updates

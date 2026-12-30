@@ -82,6 +82,26 @@ pub struct ItemChange {
     pub reason: Option<String>,
 }
 
+/// Who makes a change, and whether the user asked for it in a message: the reviewer acting on the
+/// user's request may change what the user locked.
+#[derive(Debug, Clone, Copy)]
+pub struct Author {
+    pub actor: Actor,
+    pub asked_by_user: bool,
+}
+
+impl From<Actor> for Author {
+    fn from(actor: Actor) -> Self {
+        Self { actor, asked_by_user: false }
+    }
+}
+
+impl Author {
+    fn may_change(self, record: &ItemRecord) -> bool {
+        !record.user_locked || self.actor == Actor::User || self.asked_by_user
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ItemError {
     #[error("item not found")]
@@ -221,10 +241,11 @@ pub async fn create(
     Ok(id)
 }
 
-/// Loads an item for a change by `actor`, refusing agents once the user has touched it.
-async fn load_for_change(conn: &mut SqliteConnection, id: i64, actor: Actor) -> Result<ItemRecord, ItemError> {
+/// Loads an item for a change by `author`, refusing agents once the user has touched it, unless the
+/// user asked for the change.
+async fn load_for_change(conn: &mut SqliteConnection, id: i64, author: Author) -> Result<ItemRecord, ItemError> {
     let record = find(&mut *conn, id).await?.ok_or(ItemError::NotFound)?;
-    if record.user_locked && actor != Actor::User {
+    if !author.may_change(&record) {
         return Err(ItemError::LockedByUser);
     }
     Ok(record)
@@ -235,10 +256,12 @@ pub async fn update(
     conn: &mut SqliteConnection,
     id: i64,
     item: &Item,
-    actor: Actor,
+    author: impl Into<Author>,
     reason: Option<&str>,
 ) -> Result<ItemRecord, ItemError> {
-    load_for_change(conn, id, actor).await?;
+    let author = author.into();
+    let actor = author.actor;
+    load_for_change(conn, id, author).await?;
     let now = Utc::now();
     let kind = item.kind();
     let doubt = item.doubt();
@@ -268,13 +291,15 @@ pub async fn set_state(
     conn: &mut SqliteConnection,
     id: i64,
     state: ItemState,
-    actor: Actor,
+    author: impl Into<Author>,
     reason: Option<&str>,
 ) -> Result<ItemRecord, ItemError> {
+    let author = author.into();
+    let actor = author.actor;
     let current = find(&mut *conn, id).await?.ok_or(ItemError::NotFound)?;
     // The agent reports on its task even once the user touched it, e.g. reopened it to have it done again.
     let reporting = actor == Actor::Agent && current.kind == ItemKind::Complex && current.state == ItemState::Active;
-    if current.user_locked && actor != Actor::User && !reporting {
+    if !author.may_change(&current) && !reporting {
         return Err(ItemError::LockedByUser);
     }
     if current.state == state {
