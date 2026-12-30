@@ -59,7 +59,11 @@ import Testing
                        "action": "created", "item": {"type": "note", "title": "x", "content": "y", "tags": []},
                        "reason": null}],
           "events": [{"id": 5, "at": "2026-12-28T18:00:22.073416498Z", "kind": "error", "message": "Oups",
-                      "data": {"anything": [1, 2]}}]
+                      "data": {"anything": [1, 2]}}],
+          "messages": [{"id": 1, "at": "2026-12-28T22:30:00Z", "author": "reviewer", "question": true,
+                        "text": "Quel médecin ?", "review_id": 6},
+                       {"id": 2, "at": "2026-12-28T22:31:00Z", "author": "user", "question": false,
+                        "text": "Le dentiste", "review_id": null}]
         }
         """
         let detail = try KounJSON.decoder().decode(CaptureDetail.self, from: Data(json.utf8))
@@ -71,6 +75,10 @@ import Testing
         #expect(detail.items[1].userLocked)
         #expect(detail.changes[0].actor == .classifier)
         #expect(detail.events[0].isError)
+        #expect(detail.messages.map(\.author) == [.reviewer, .user])
+        #expect(detail.messages[0].question)
+        #expect(detail.messages[1].reviewId == nil)
+        #expect(detail.isWaitingForReply(review: nil), "the user's last message, unread")
     }
 
     @Test func roundTripsCaptureThroughCache() throws {

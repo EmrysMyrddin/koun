@@ -73,10 +73,11 @@ public struct KounClient: Sendable {
         _ = try await send(request("api/captures/\(capture.koun)/retry", json: ""))
     }
 
-    /// Answers the reviewer's question; the capture goes back to the next review with the answer.
-    public func answer(capture: UUID, _ text: String) async throws {
-        let body = try JSONEncoder().encode(["answer": text])
-        _ = try await send(request("api/captures/\(capture.koun)/answer", json: String(decoding: body, as: UTF8.self)))
+    /// Writes to the reviewer about a capture: an answer to its question, a correction, a request. It reads
+    /// it right away and replies.
+    public func send(message text: String, capture: UUID) async throws {
+        let body = try JSONEncoder().encode(["text": text])
+        _ = try await send(request("api/captures/\(capture.koun)/messages", json: String(decoding: body, as: UTF8.self)))
     }
 
     public func now() async throws -> NowPlan {

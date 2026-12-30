@@ -80,11 +80,11 @@ public struct CaptureDetail: Decodable, Sendable {
     public let items: [ItemRecord]
     public let changes: [ItemChange]
     public let events: [CaptureEvent]
-    /// The user's answers to the reviewer, oldest first.
-    public let answers: [Answer]
+    /// The conversation with the reviewer, oldest first.
+    public let messages: [CaptureMessage]
 
     private enum CodingKeys: String, CodingKey {
-        case items, changes, events, answers
+        case items, changes, events, messages
     }
 
     public init(from decoder: Decoder) throws {
@@ -93,14 +93,27 @@ public struct CaptureDetail: Decodable, Sendable {
         items = try container.decode([ItemRecord].self, forKey: .items)
         changes = try container.decode([ItemChange].self, forKey: .changes)
         events = try container.decode([CaptureEvent].self, forKey: .events)
-        answers = try container.decodeIfPresent([Answer].self, forKey: .answers) ?? []
+        messages = try container.decodeIfPresent([CaptureMessage].self, forKey: .messages) ?? []
+    }
+
+    /// The user's last message, not answered yet: waiting for the review, or being read by `review`.
+    public func isWaitingForReply(review: ReviewBatch?) -> Bool {
+        guard let last = messages.last, last.author == .user else { return false }
+        guard let reviewId = last.reviewId else { return true }
+        return review?.id == reviewId && review?.status == .submitted
     }
 }
 
-public struct Answer: Codable, Hashable, Sendable {
+/// A message of the conversation on a capture: the user's, or the reviewer's (or an agent's) question or reply.
+public struct CaptureMessage: Decodable, Hashable, Sendable, Identifiable {
+    public let id: Int
     public let at: Date
-    public let question: String
-    public let answer: String
+    public let author: Actor
+    /// It asks the user something.
+    public let question: Bool
+    public let text: String
+    /// The user's messages: the review that read it, nil until then. The others: the review that wrote it.
+    public let reviewId: Int?
 }
 
 public enum ItemState: String, Codable, Hashable, Sendable {

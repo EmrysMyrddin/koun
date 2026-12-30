@@ -203,9 +203,9 @@ final class PlanStore {
         days[day] = records
     }
 
-    /// Whether the answer went through.
-    func answer(_ capture: UUID, _ text: String) async -> Bool {
-        await perform { try await $0.answer(capture: capture, text) }
+    /// A message to the reviewer about a capture. Whether it went through.
+    func send(_ text: String, about capture: UUID) async -> Bool {
+        await perform { try await $0.send(message: text, capture: capture) }
     }
 
     func clearQuestion(_ capture: UUID) async {

@@ -18,13 +18,12 @@ struct CaptureDetailView: View {
     private var capture: Capture? { detail?.capture ?? row?.server }
     /// The server has it, or may: an older capture is not in the list.
     private var isOnServer: Bool { row == nil || row?.server != nil || row?.local?.state == .confirmed }
-    private var answers: [Answer] { detail?.answers ?? [] }
+    private var messages: [CaptureMessage] { detail?.messages ?? [] }
     private var reviewer: Bool { plan.reviewer?.enabled ?? false }
-    /// Answered, and back in the reviewer's queue.
-    private var answerPending: Bool {
-        guard let capture else { return false }
-        return capture.question == nil && capture.reviewId == nil && reviewer && !answers.isEmpty
-    }
+    /// The user can write to the reviewer, if there is one. A message written during processing is read right
+    /// after; on a failed capture, it says what the audio did not.
+    private var canWrite: Bool { reviewer && capture != nil }
+    private var waitingForReply: Bool { detail?.isWaitingForReply(review: review) ?? false }
 
     var body: some View {
         let today = Day.today()
@@ -96,7 +95,7 @@ struct CaptureDetailView: View {
                     Text("Le message et son audio seront supprimés. Ce n'est pas réversible.")
                 }
                     }
-                    Text("Relancer garde l'audio. Supprimer, si le message ne contient rien d'utile.")
+                    Text("Relancer garde l'audio. Supprimer, si le message ne contient rien d'utile.\(reviewer ? " Ou écrivez plus bas ce que vous vouliez dire : le relecteur s'en charge." : "")")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -109,33 +108,13 @@ struct CaptureDetailView: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.tint)
                         Text(question).font(.title3)
-                        AnswerField(capture: id, placeholder: "Votre réponse… (par exemple « le 8 »)")
+                        MessageField(capture: id, placeholder: "Votre réponse… (par exemple « le 8 »)")
                         Button("Ignorer la question") { Task { await plan.clearQuestion(id) } }
                             .buttonStyle(.borderless)
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 4)
-                }
-            }
-
-            if answerPending {
-                Section {
-                    Label("Réponse enregistrée", systemImage: "checkmark.circle.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.kounOK)
-                    ForEach(answers, id: \.at) { answer in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(answer.question).foregroundStyle(.secondary)
-                            Text(answer.answer)
-                        }
-                    }
-                    Text("Le relecteur en tiendra compte à son prochain passage.").font(.caption).foregroundStyle(.secondary)
-                    Button {
-                        Task { await plan.runReview() }
-                    } label: {
-                        Label("Relire maintenant", systemImage: "sparkles")
-                    }
                 }
             }
 
@@ -147,11 +126,6 @@ struct CaptureDetailView: View {
                 if let summary = review?.summary, let review {
                     Note(symbol: "sparkles", who: "Relecture du lot #\(review.id)", text: summary)
                 }
-                if !answerPending {
-                    ForEach(answers, id: \.at) { answer in
-                        Note(symbol: "questionmark.bubble", who: "Le relecteur a demandé : \(answer.question)", text: "Vous avez répondu : « \(answer.answer) »")
-                    }
-                }
             }
 
             if let detail, !detail.items.isEmpty {
@@ -161,6 +135,32 @@ struct CaptureDetailView: View {
                     }
                 } header: {
                     Text("Ce que Koun en a fait · \(detail.items.count)")
+                }
+            }
+
+            if canWrite || !messages.isEmpty {
+                Section("Échanges avec le relecteur") {
+                    if messages.isEmpty {
+                        Text("Une erreur, un détail en plus, autre chose à faire ? Écrivez-le ici : le relecteur reprend le message avec tout son historique, corrige et vous répond.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(messages) { message in
+                        Bubble(message: message, today: today)
+                            .listRowSeparator(.hidden)
+                    }
+                    if waitingForReply {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text(capture?.status.isProcessing == true ? "Le relecteur lira votre message une fois le traitement fini…" : "Le relecteur lit votre message…")
+                                .foregroundStyle(.secondary)
+                        }
+                        .font(.callout)
+                        .listRowSeparator(.hidden)
+                    }
+                    if canWrite {
+                        MessageField(capture: id, placeholder: "Corriger, préciser, demander autre chose…", action: "Envoyer")
+                    }
                 }
             }
 
@@ -198,7 +198,7 @@ struct CaptureDetailView: View {
             guard isOnServer else { return }
             await load()
             // Without live updates, follow the first pass by asking.
-            while !Task.isCancelled, !plan.isLive, detail?.capture.status.isProcessing == true {
+            while !Task.isCancelled, !plan.isLive, detail?.capture.status.isProcessing == true || waitingForReply {
                 try? await Task.sleep(for: .seconds(3))
                 await load()
             }
@@ -224,6 +224,8 @@ struct CaptureDetailView: View {
             Text("Aucune parole détectée.").italic().foregroundStyle(.secondary)
         case nil where capture?.status.isProcessing == true:
             Text("La transcription arrive dans quelques secondes…").italic().foregroundStyle(.secondary)
+        case nil where capture?.error != nil:
+            Text("Pas de transcription : le traitement a échoué.").italic().foregroundStyle(.secondary)
         case nil:
             Text(capture == nil ? "Pas encore envoyé au serveur." : "Pas encore de transcription.").italic().foregroundStyle(.secondary)
         }
@@ -287,6 +289,33 @@ private struct Steps: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Traitement : \(names[current])")
+    }
+}
+
+/// A message of the conversation: the user's on the right, the reviewer's on the left.
+private struct Bubble: View {
+    let message: CaptureMessage
+    let today: Day
+
+    var body: some View {
+        let mine = message.author == .user
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: 16, bottomLeadingRadius: mine ? 16 : 4, bottomTrailingRadius: mine ? 4 : 16, topTrailingRadius: 16
+        )
+        VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
+            Text(message.text)
+                .textSelection(.enabled)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .foregroundStyle(mine ? Color.white : Color.primary)
+                .background(mine ? Color.accentColor : Color(.tertiarySystemFill), in: shape)
+            Text("\(message.author.label)\(message.question ? " · question" : "") · \(French.moment(message.at, today: today))")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
+        }
+        .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+        .padding(mine ? .leading : .trailing, 40)
     }
 }
 

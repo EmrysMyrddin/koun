@@ -83,7 +83,7 @@ struct NowView: View {
                         Text("Le relecteur demande · \(French.source(question.recordedAt, today: clock.today))")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        AnswerField(capture: question.captureId)
+                        MessageField(capture: question.captureId)
                     }
                     .padding(.vertical, 4)
                 }
