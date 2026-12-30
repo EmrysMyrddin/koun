@@ -5,3 +5,11 @@
 
 # macOS
 .DS_Store
+
+# iOS
+/ios/Koun.xcodeproj
+/ios/Config/Local.xcconfig
+/ios/KounCore/.build
+/ios/KounCore/.swiftpm
+/ios/build
+xcuserdata/

@@ -1,0 +1,152 @@
+# Generates Koun.xcodeproj: `xcodegen` in this directory (brew install xcodegen).
+name: Koun
+options:
+  deploymentTarget:
+    iOS: "18.0"
+    watchOS: "11.0"
+  developmentLanguage: fr
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+configFiles:
+  Debug: Config/Koun.xcconfig
+  Release: Config/Koun.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: $(KOUN_DEVELOPMENT_TEAM)
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    ENABLE_MODULE_VERIFIER: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    SWIFT_EMIT_LOC_STRINGS: YES
+    DEAD_CODE_STRIPPING: YES
+
+packages:
+  KounCore:
+    path: KounCore
+
+targets:
+  Koun:
+    type: application
+    platform: iOS
+    sources:
+      - Koun
+      - Shared
+    dependencies:
+      - package: KounCore
+      - target: KounWidgets
+      - target: KounWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(KOUN_BUNDLE_ID)
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: Koun/Info.plist
+      properties:
+        CFBundleDisplayName: Koun
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSMicrophoneUsageDescription: Koun enregistre vos messages vocaux pour les transformer en tâches, rappels et notes.
+        NSLocalNetworkUsageDescription: Koun se connecte à votre serveur koun sur le réseau local.
+        NSCameraUsageDescription: Koun lit le QR code du tableau de bord pour se connecter à votre serveur.
+        NSSupportsLiveActivities: true
+        UIBackgroundModes: [audio, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [$(PRODUCT_BUNDLE_IDENTIFIER).refresh]
+        # Plain http is only allowed for local addresses (a development server on the Mac).
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        # koun://setup?url=…&key=…, from the dashboard's QR code (/connect).
+        CFBundleURLTypes:
+          - CFBundleURLName: koun
+            CFBundleURLSchemes: [koun]
+
+  KounWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - KounWidgets
+      - Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(KOUN_BUNDLE_ID).widgets
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+    info:
+      path: KounWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Koun
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+
+  KounWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - KounWatch
+    dependencies:
+      - package: KounCore
+      - target: KounWatchWidgets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(KOUN_BUNDLE_ID).watchkitapp
+        SKIP_INSTALL: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: KounWatch/Info.plist
+      properties:
+        CFBundleDisplayName: Koun
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: $(KOUN_BUNDLE_ID)
+        NSMicrophoneUsageDescription: Koun enregistre vos messages vocaux pour les transformer en tâches, rappels et notes.
+        # Keeps recording when the wrist goes down.
+        UIBackgroundModes: [audio]
+        CFBundleURLTypes:
+          - CFBundleURLName: koun
+            CFBundleURLSchemes: [koun]
+
+  KounWatchWidgets:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - KounWatchWidgets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(KOUN_BUNDLE_ID).watchkitapp.widgets
+        SKIP_INSTALL: YES
+    info:
+      path: KounWatchWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Koun
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+
+schemes:
+  Koun:
+    build:
+      targets:
+        Koun: all
+    test:
+      targets:
+        - package: KounCore/KounCoreTests
+    run:
+      config: Debug
+  KounWatch:
+    build:
+      targets:
+        KounWatch: all
+    run:
+      config: Debug

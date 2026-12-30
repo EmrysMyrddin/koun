@@ -16,7 +16,7 @@ Everything runs locally: the models are served by [llama-swap](https://github.co
 - `server/` — the server (Rust, axum, SQLite). Every change to an item is recorded with who made it and why;
   what the user changed, agents can no longer touch.
 - `agent/AGENTS.md` — instructions of the agent executing tasks.
-- `ios/` — the iOS app (to come).
+- `ios/` — the iPhone and Apple Watch apps ([how they work](ios/README.md)).
 - `docs/` — [how it works](docs/architecture.md), [configuration](docs/configuration.md),
   [API](docs/api.md), [iOS app hand-off](docs/ios-app.md).
 - `PLAN.md` — what is done and what comes next.

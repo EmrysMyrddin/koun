@@ -1,0 +1,7 @@
+// Defaults. Your own values go in Local.xcconfig (not committed), see Local.xcconfig.example.
+
+// Must be unique to your Apple developer account.
+KOUN_BUNDLE_ID = com.example.koun
+KOUN_DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"

@@ -13,8 +13,10 @@
 
 ## Next
 
-5. **iOS app, upload version** (see `docs/ios-app.md`): record, save locally first, background upload
-   with retries, Action button and widget, capture list with statuses. Goal: test the whole flow from the phone.
+5. **iOS app, upload version** (see `docs/ios-app.md`, `ios/README.md`): record, save locally first,
+   background upload with retries, Action button and widget, capture list with statuses. Goal: test the
+   whole flow from the phone. *In progress*: written (native Swift, iPhone + Apple Watch), to be tested on
+   devices. The watch records and hands its recordings to the iPhone; direct upload from the watch later.
 6. **Persistent reminders**: reminder engine on the server, local notifications that repeat until handled
    (✅ Fait / ⏰ +15 min / 🌙 Ce soir / 📅 Demain), push (APNs), time-sensitive and AlarmKit for important ones.
 7. **End-to-end streaming**, on top of the upload version, which stays the safety net:
@@ -29,3 +31,5 @@
 ## Later
 
 - Daily brief, memory agent (embeddings over the vault), Breton output.
+- **Android app** (and Wear OS), once the whole system has proven itself: native Kotlin, same client
+  contract as the iOS app (see "Why native" in `ios/README.md`).

@@ -1,0 +1,273 @@
+import AVFAudio
+import Foundation
+import Testing
+@testable import KounCore
+
+@Suite struct DatesTests {
+    @Test func formatsRecordedAtWithOffset() {
+        let date = Date(timeIntervalSince1970: 1_798_497_000)  // 2026-12-28T22:30:00Z
+        #expect(KounDates.rfc3339(date, utcOffset: 3600) == "2026-12-28T23:30:00+01:00")
+        #expect(KounDates.rfc3339(date, utcOffset: 0) == "2026-12-28T22:30:00Z")
+    }
+
+    @Test func parsesServerTimestamps() throws {
+        let nanos = try #require(KounDates.parse("2026-12-28T22:28:09.377997246Z"))
+        #expect(abs(nanos.timeIntervalSince1970 - 1_798_496_889.377997) < 0.001)
+        let offset = try #require(KounDates.parse("2026-12-28T23:30:00+01:00"))
+        #expect(offset.timeIntervalSince1970 == 1_798_497_000)
+        #expect(KounDates.parse("hier") == nil)
+    }
+
+    @Test func readsItemDates() {
+        #expect(KounDates.itemDate("vendredi 2027-01-01") == DateComponents(year: 2027, month: 1, day: 1))
+        #expect(KounDates.itemDate("vendredi 2027-01-01 13:30")
+            == DateComponents(year: 2027, month: 1, day: 1, hour: 13, minute: 30))
+        #expect(KounDates.displayItemDate("vendredi 2027-01-01 13:30") == "ven. 1 janv. à 13:30")
+        #expect(KounDates.displayItemDate("lundi 2027-01-04", time: "09:05") == "lun. 4 janv. à 09:05")
+        #expect(KounDates.displayItemDate("n'importe quoi") == "n'importe quoi")
+    }
+}
+
+@Suite struct ModelTests {
+    @Test func decodesCaptureDetail() throws {
+        let json = """
+        {
+          "id": "58925cdd-1c5e-4a22-98b5-785da604a823",
+          "recorded_at": "2026-12-28T23:30:00+01:00",
+          "received_at": "2026-12-28T22:28:09.377997246Z",
+          "audio_mime": "audio/mp4",
+          "status": "needs_review",
+          "transcript": "Rappelle-moi demain.",
+          "error": null,
+          "review_id": 6,
+          "question": "Quel médecin ?",
+          "items": [{
+            "id": 72, "capture_id": "58925cdd-1c5e-4a22-98b5-785da604a823", "kind": "reminder",
+            "item": {"type": "reminder", "excerpt": "préviens-moi", "title": "Rappel médecin",
+                     "at": "vendredi 2027-01-01 13:30", "insistence": "normal", "doubt": null},
+            "doubt": null, "state": "active", "user_locked": false, "task_ref": null,
+            "created_at": "2026-12-28T18:00:22.073416498Z", "updated_at": "2026-12-28T18:00:22.073416498Z"
+          }, {
+            "id": 73, "capture_id": "58925cdd-1c5e-4a22-98b5-785da604a823", "kind": "hologram",
+            "item": {"type": "hologram", "title": "Plus tard"},
+            "doubt": "?", "state": "done", "user_locked": true, "task_ref": "KOU-2",
+            "created_at": "2026-12-28T18:00:22Z", "updated_at": "2026-12-28T18:00:22Z"
+          }],
+          "changes": [{"id": 7, "item_id": 72, "at": "2026-12-28T18:00:22.073416498Z", "actor": "classifier",
+                       "action": "created", "item": {"type": "note", "title": "x", "content": "y", "tags": []},
+                       "reason": null}],
+          "events": [{"id": 5, "at": "2026-12-28T18:00:22.073416498Z", "kind": "error", "message": "Oups",
+                      "data": {"anything": [1, 2]}}]
+        }
+        """
+        let detail = try KounJSON.decoder().decode(CaptureDetail.self, from: Data(json.utf8))
+        #expect(detail.capture.status == .needsReview)
+        #expect(detail.capture.question == "Quel médecin ?")
+        #expect(detail.items[0].item.type == .reminder)
+        #expect(detail.items[0].item.at == "vendredi 2027-01-01 13:30")
+        #expect(detail.items[1].item.type == .unknown("hologram"))
+        #expect(detail.items[1].userLocked)
+        #expect(detail.changes[0].actor == .classifier)
+        #expect(detail.events[0].isError)
+    }
+
+    @Test func roundTripsCaptureThroughCache() throws {
+        let json = """
+        [{"id": "9a86f079-7d89-4ec3-8629-4183328f66a1", "recorded_at": "2026-12-28T23:30:00+01:00",
+          "received_at": "2026-12-28T22:28:09.377Z", "audio_mime": null, "status": "teleporting",
+          "transcript": null, "error": null, "review_id": null, "question": null}]
+        """
+        let captures = try KounJSON.decoder().decode([Capture].self, from: Data(json.utf8))
+        #expect(captures[0].status == .unknown("teleporting"))
+        let again = try KounJSON.decoder().decode([Capture].self, from: KounJSON.encoder().encode(captures))
+        #expect(again == captures)
+    }
+}
+
+@Suite struct ServerConfigTests {
+    @Test func readsSetupLink() throws {
+        // As the server builds it (form-encoded).
+        let link = URL(string: "koun://setup?url=https%3A%2F%2Fkoun.example%3A8443%2F&key=a%2Bb%3D")!
+        let config = try #require(ServerConfig(setupLink: link))
+        #expect(config.baseURL.absoluteString == "https://koun.example:8443")
+        #expect(config.apiKey == "a+b=")
+
+        #expect(ServerConfig(setupLink: URL(string: "koun://record")!) == nil)
+        #expect(ServerConfig(setupLink: URL(string: "koun://setup?url=ftp%3A%2F%2Fx&key=k")!) == nil)
+        #expect(ServerConfig(setupLink: URL(string: "koun://setup?url=http%3A%2F%2Fx")!) == nil)
+    }
+}
+
+@Suite struct UploadTests {
+    @Test func classifiesResponses() {
+        #expect(UploadOutcome.classify(status: 201, body: nil, error: nil) == .confirmed)
+        #expect(UploadOutcome.classify(status: 200, body: nil, error: nil) == .confirmed)
+        #expect(UploadOutcome.classify(status: 401, body: nil, error: nil) == .retry("Clé API refusée."))
+        #expect(UploadOutcome.classify(status: 429, body: Data("slow down".utf8), error: nil) == .retry("slow down"))
+        #expect(UploadOutcome.classify(status: 503, body: nil, error: nil) == .retry("Erreur du serveur (503)."))
+        #expect(UploadOutcome.classify(status: 413, body: Data("too large\n".utf8), error: nil) == .rejected("too large"))
+        if case .retry = UploadOutcome.classify(status: nil, body: nil, error: URLError(.notConnectedToInternet)) {
+        } else {
+            Issue.record("a network error must be retried")
+        }
+    }
+
+    @Test func backsOff() {
+        #expect(UploadBackoff.delay(afterAttempts: 1) == 30)
+        #expect(UploadBackoff.delay(afterAttempts: 3) == 120)
+        #expect(UploadBackoff.delay(afterAttempts: 50) == 3600)
+    }
+
+    @Test func writesMultipartBody() throws {
+        let directory = try temporaryDirectory()
+        let audio = directory.appending(path: "a.m4a")
+        try Data([0, 1, 2, 255]).write(to: audio)
+        let capture = LocalCapture(
+            id: UUID(uuidString: "9A86F079-7D89-4EC3-8629-4183328F66A1")!,
+            recordedAt: Date(timeIntervalSince1970: 1_798_497_000), utcOffset: 3600, origin: .phone, state: .pending
+        )
+        let body = directory.appending(path: "body")
+        let config = ServerConfig(baseURL: URL(string: "https://koun.example/base")!, apiKey: "secret")
+        let request = try CaptureUpload.prepare(capture, audio: audio, body: body, config: config)
+
+        #expect(request.url?.absoluteString == "https://koun.example/base/api/captures")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer secret")
+        let contentType = try #require(request.value(forHTTPHeaderField: "Content-Type"))
+        let boundary = String(try #require(contentType.split(separator: "=").last))
+
+        let data = try Data(contentsOf: body)
+        let text = String(decoding: data, as: UTF8.self)
+        #expect(text.hasPrefix("--\(boundary)\r\nContent-Disposition: form-data; name=\"id\"\r\n\r\n9a86f079-7d89-4ec3-8629-4183328f66a1\r\n"))
+        #expect(text.contains("name=\"recorded_at\"\r\n\r\n2026-12-28T23:30:00+01:00\r\n"))
+        #expect(text.contains("Content-Type: audio/mp4\r\n\r\n"))
+        #expect(data.suffix(4 + boundary.utf8.count + 8) == Data([0, 1, 2, 255]) + Data("\r\n--\(boundary)--\r\n".utf8))
+    }
+}
+
+@Suite struct StoreTests {
+    @Test func savesListsAndPurges() throws {
+        let store = CaptureStore(directory: try temporaryDirectory())
+        var old = LocalCapture(recordedAt: .now.addingTimeInterval(-100), origin: .phone, state: .confirmed)
+        old.confirmedAt = .now.addingTimeInterval(-8 * 24 * 3600)
+        let recent = LocalCapture(origin: .watch, state: .pending)
+        try store.save(old)
+        try store.save(recent)
+        try Data([1]).write(to: store.audioURL(old.id))
+
+        #expect(store.all().map(\.id) == [recent.id, old.id])
+        #expect(store.get(recent.id) == recent)
+
+        store.purgeConfirmed()
+        #expect(store.all().map(\.id) == [recent.id])
+        #expect(!store.hasAudio(old.id))
+    }
+
+    @Test func watchMetadataRoundTrips() {
+        var capture = LocalCapture(origin: .watch, state: .pending)
+        capture.duration = 4.5
+        let back = WatchTransfer.capture(from: WatchTransfer.metadata(for: capture))
+        #expect(back?.id == capture.id)
+        #expect(back?.recordedAtString == capture.recordedAtString)
+        #expect(back?.duration == 4.5)
+        #expect(back?.origin == .watch)
+    }
+}
+
+@Suite struct AudioTests {
+    /// One second of a 440 Hz tone, written like `AVAudioRecorder` does.
+    private func writeTone(to url: URL, seconds: Double = 1, close: Bool = true) throws -> AVAudioFile {
+        let file = try AVAudioFile(forWriting: url, settings: AudioFiles.recordingSettings)
+        let format = file.processingFormat
+        let frames = AVAudioFrameCount(format.sampleRate * seconds)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+        buffer.frameLength = frames
+        for frame in 0..<Int(frames) {
+            buffer.floatChannelData![0][frame] = Float(sin(2 * .pi * 440 * Double(frame) / format.sampleRate)) * 0.5
+        }
+        try file.write(from: buffer)
+        if close { file.close() }
+        return file
+    }
+
+    @Test func encodesRecordingToM4A() throws {
+        let directory = try temporaryDirectory()
+        let caf = directory.appending(path: "r.caf")
+        let m4a = directory.appending(path: "r.m4a")
+        _ = try writeTone(to: caf, seconds: 2)
+
+        #expect(try AudioFiles.repairCAF(caf) == false)
+        let duration = try AudioFiles.encode(caf, to: m4a)
+        #expect(abs(duration - 2) < 0.01)
+
+        let encoded = try AVAudioFile(forReading: m4a)
+        #expect(encoded.fileFormat.settings[AVFormatIDKey] as? UInt32 == kAudioFormatMPEG4AAC)
+        #expect(encoded.fileFormat.channelCount == 1)
+        #expect(abs(Double(encoded.length) / encoded.fileFormat.sampleRate - 2) < 0.1)
+    }
+
+    @Test func recoversRecordingCutShort() throws {
+        let directory = try temporaryDirectory()
+        let caf = directory.appending(path: "r.caf")
+        let crashed = directory.appending(path: "crashed.caf")
+        // Copying the file while the writer still has it open is what a crash leaves behind.
+        let file = try writeTone(to: caf, seconds: 3, close: false)
+        var bytes = try Data(contentsOf: caf)
+        withExtendedLifetime(file) {}
+        bytes.append(contentsOf: [7])  // half a frame
+        try bytes.write(to: crashed)
+
+        #expect(try AudioFiles.repairCAF(crashed))
+        let duration = try AudioFiles.encode(crashed, to: directory.appending(path: "crashed.m4a"))
+        #expect(duration > 2.5)
+    }
+}
+
+/// Against a running server: `KOUN_TEST_URL=http://127.0.0.1:8090 KOUN_TEST_KEY=… swift test`.
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["KOUN_TEST_URL"] != nil))
+struct ServerTests {
+    let config = ServerConfig(
+        baseURL: URL(string: ProcessInfo.processInfo.environment["KOUN_TEST_URL"] ?? "http://localhost")!,
+        apiKey: ProcessInfo.processInfo.environment["KOUN_TEST_KEY"] ?? ""
+    )
+
+    @Test func uploadsIdempotentlyAndReadsBack() async throws {
+        let directory = try temporaryDirectory()
+        let caf = directory.appending(path: "r.caf")
+        let m4a = directory.appending(path: "r.m4a")
+        let file = try AVAudioFile(forWriting: caf, settings: AudioFiles.recordingSettings)
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 16_000))
+        buffer.frameLength = 16_000
+        try file.write(from: buffer)
+        file.close()
+        try AudioFiles.encode(caf, to: m4a)
+
+        let capture = LocalCapture(origin: .phone, state: .pending)
+        let body = directory.appending(path: "body")
+        let request = try CaptureUpload.prepare(capture, audio: m4a, body: body, config: config)
+
+        for expected in [201, 200] {
+            let (data, response) = try await URLSession.shared.upload(for: request, fromFile: body)
+            let status = (response as? HTTPURLResponse)?.statusCode
+            #expect(status == expected, "\(String(decoding: data, as: UTF8.self))")
+            let returned = try KounJSON.decoder().decode(Capture.self, from: data)
+            #expect(returned.id == capture.id)
+            #expect(KounDates.rfc3339(returned.recordedAt, utcOffset: capture.utcOffset) == capture.recordedAtString)
+        }
+
+        let client = KounClient(config: config)
+        #expect(try await client.captures().contains { $0.id == capture.id })
+        let detail = try await client.capture(capture.id)
+        #expect(detail.capture.audioMime == "audio/mp4")
+        let audio = try await client.downloadAudio(capture.id, to: directory.appending(path: "download"))
+        #expect(try Data(contentsOf: audio) == Data(contentsOf: m4a))
+        await #expect(throws: KounError.self) {
+            try await KounClient(config: ServerConfig(baseURL: config.baseURL, apiKey: "wrong")).captures()
+        }
+    }
+}
+
+private func temporaryDirectory() throws -> URL {
+    let url = FileManager.default.temporaryDirectory.appending(path: "koun-tests-\(UUID().koun)")
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    return url
+}

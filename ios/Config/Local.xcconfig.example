@@ -1,0 +1,6 @@
+// Copy to Local.xcconfig (ignored by git) and fill in.
+
+// Your team id: Xcode > Settings > Accounts, or the "Team ID" at developer.apple.com/account.
+KOUN_DEVELOPMENT_TEAM = ABCDE12345
+// Any reverse-DNS id nobody else uses; the extensions and the watch app derive theirs from it.
+KOUN_BUNDLE_ID = com.yourname.koun
