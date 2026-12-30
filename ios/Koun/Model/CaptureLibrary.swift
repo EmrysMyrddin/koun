@@ -22,7 +22,11 @@ final class CaptureLibrary {
 
     let store = CaptureStore.standard
     private(set) var local: [LocalCapture] = []
-    private(set) var server: [Capture] = []
+    private(set) var server: [Capture] = [] {
+        didSet { recorded = Self.recordedTimes(server) }
+    }
+    /// When each capture of the list was recorded, to say which message an item comes from.
+    private var recorded: [UUID: Date] = [:]
     private(set) var refreshError: String?
     private(set) var config: ServerConfig?
 
@@ -33,6 +37,7 @@ final class CaptureLibrary {
         reloadLocal()
         if let data = try? Data(contentsOf: cacheURL) {
             server = (try? KounJSON.decoder().decode([Capture].self, from: data)) ?? []
+            recorded = Self.recordedTimes(server)
         }
     }
 
@@ -46,6 +51,14 @@ final class CaptureLibrary {
         // Confirmed captures the list does not show yet stay visible until the next refresh.
         rows += locals.values.map { CaptureRow(id: $0.id, local: $0, server: nil) }
         return rows.sorted { $0.recordedAt > $1.recordedAt }
+    }
+
+    private static func recordedTimes(_ captures: [Capture]) -> [UUID: Date] {
+        Dictionary(captures.map { ($0.id, $0.recordedAt) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    func recordedAt(_ id: UUID) -> Date? {
+        recorded[id]
     }
 
     func row(_ id: UUID) -> CaptureRow? {

@@ -13,6 +13,8 @@ struct KounApp: App {
                 .environment(CaptureLibrary.shared)
                 .environment(Recorder.shared)
                 .environment(Uploader.shared)
+                .environment(PlanStore.shared)
+                .environment(AppRouter.shared)
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }

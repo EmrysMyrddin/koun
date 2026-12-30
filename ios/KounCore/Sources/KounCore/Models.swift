@@ -71,6 +71,8 @@ public struct Capture: Codable, Hashable, Sendable, Identifiable {
     public let error: String?
     public let reviewId: Int?
     public let question: String?
+    /// What the server made of it; only in the list (`GET /api/captures`) and the detail.
+    public let items: [ItemRecord]?
 }
 
 public struct CaptureDetail: Decodable, Sendable {
@@ -78,9 +80,11 @@ public struct CaptureDetail: Decodable, Sendable {
     public let items: [ItemRecord]
     public let changes: [ItemChange]
     public let events: [CaptureEvent]
+    /// The user's answers to the reviewer, oldest first.
+    public let answers: [Answer]
 
     private enum CodingKeys: String, CodingKey {
-        case items, changes, events
+        case items, changes, events, answers
     }
 
     public init(from decoder: Decoder) throws {
@@ -89,10 +93,17 @@ public struct CaptureDetail: Decodable, Sendable {
         items = try container.decode([ItemRecord].self, forKey: .items)
         changes = try container.decode([ItemChange].self, forKey: .changes)
         events = try container.decode([CaptureEvent].self, forKey: .events)
+        answers = try container.decodeIfPresent([Answer].self, forKey: .answers) ?? []
     }
 }
 
-public enum ItemState: String, Codable, Sendable {
+public struct Answer: Codable, Hashable, Sendable {
+    public let at: Date
+    public let question: String
+    public let answer: String
+}
+
+public enum ItemState: String, Codable, Hashable, Sendable {
     case active, done, cancelled
 
     public var label: String {
@@ -104,49 +115,75 @@ public enum ItemState: String, Codable, Sendable {
     }
 }
 
-public struct ItemRecord: Decodable, Hashable, Sendable, Identifiable {
+public struct ItemRecord: Codable, Hashable, Sendable, Identifiable {
     public let id: Int
-    public let captureId: UUID
-    public let kind: String
+    /// `nil` for items added without a voice message.
+    public let captureId: UUID?
+    public let kind: ItemKind
     public let item: ItemContent
     public let doubt: String?
     public let state: ItemState
     public let userLocked: Bool
     public let taskRef: String?
+    /// The day it is due, and the time ("13:30") when there is one.
+    public let dueDate: Day?
+    public let dueTime: String?
     public let createdAt: Date
     public let updatedAt: Date
+
+    public var title: String { item.title ?? "Sans titre" }
+    public var isActive: Bool { state == .active }
 }
 
-public enum ItemKind: Hashable, Sendable, Decodable {
+public enum ItemKind: Hashable, Sendable, Codable {
     case todo, reminder, event, note, complex
     case unknown(String)
 
-    public init(from decoder: Decoder) throws {
-        let value = try decoder.singleValueContainer().decode(String.self)
-        switch value {
+    public init(rawValue: String) {
+        switch rawValue {
         case "todo": self = .todo
         case "reminder": self = .reminder
         case "event": self = .event
         case "note": self = .note
         case "complex": self = .complex
-        default: self = .unknown(value)
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .todo: "todo"
+        case .reminder: "reminder"
+        case .event: "event"
+        case .note: "note"
+        case .complex: "complex"
+        case .unknown(let value): value
         }
     }
 
     public var label: String {
         switch self {
-        case .todo: "☑️ À faire"
-        case .reminder: "🔔 Rappel"
-        case .event: "📅 Événement"
-        case .note: "🧠 Mémoire"
-        case .complex: "🤖 Tâche pour les agents"
+        case .todo: "À faire"
+        case .reminder: "Rappel"
+        case .event: "Événement"
+        case .note: "Mémoire"
+        case .complex: "Agent"
         case .unknown(let value): value
         }
     }
 }
 
 /// An `Item` (tagged by `type`), flattened: each type only fills its own fields.
-public struct ItemContent: Decodable, Hashable, Sendable {
+public struct ItemContent: Codable, Hashable, Sendable {
     public let type: ItemKind
     public let title: String?
     public let excerpt: String?
@@ -166,9 +203,12 @@ public struct ItemContent: Decodable, Hashable, Sendable {
     public let tags: [String]?
     /// complex
     public let instructions: String?
+
+    /// A reminder that must not be missed.
+    public var isImportant: Bool { type == .reminder && insistence == "important" }
 }
 
-public enum Actor: Hashable, Sendable, Decodable {
+public enum Actor: Hashable, Sendable, Codable {
     case classifier, reviewer, agent, user
     case unknown(String)
 
@@ -180,6 +220,17 @@ public enum Actor: Hashable, Sendable, Decodable {
         case "agent": self = .agent
         case "user": self = .user
         default: self = .unknown(value)
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .classifier: try container.encode("classifier")
+        case .reviewer: try container.encode("reviewer")
+        case .agent: try container.encode("agent")
+        case .user: try container.encode("user")
+        case .unknown(let value): try container.encode(value)
         }
     }
 
@@ -220,6 +271,71 @@ public struct CaptureEvent: Decodable, Hashable, Sendable, Identifiable {
     public let at: Date
     public let kind: String
     public let message: String
+    /// What the step left behind: the model's reasoning and answer, the reviewer's changes…
+    public let data: JSONValue?
 
     public var isError: Bool { kind == "error" }
+}
+
+/// Any JSON, for the parts of the API the app only shows.
+public enum JSONValue: Codable, Hashable, Sendable {
+    case null
+    case bool(Bool)
+    case number(Double)
+    case string(String)
+    case array([JSONValue])
+    case object([String: JSONValue])
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() {
+            self = .null
+        } else if let value = try? container.decode(Bool.self) {
+            self = .bool(value)
+        } else if let value = try? container.decode(Double.self) {
+            self = .number(value)
+        } else if let value = try? container.decode(String.self) {
+            self = .string(value)
+        } else if let value = try? container.decode([JSONValue].self) {
+            self = .array(value)
+        } else {
+            self = .object(try container.decode([String: JSONValue].self))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .null: try container.encodeNil()
+        case .bool(let value): try container.encode(value)
+        case .number(let value): try container.encode(value)
+        case .string(let value): try container.encode(value)
+        case .array(let value): try container.encode(value)
+        case .object(let value): try container.encode(value)
+        }
+    }
+
+    public subscript(key: String) -> JSONValue? {
+        if case .object(let object) = self { object[key] } else { nil }
+    }
+
+    public var string: String? {
+        if case .string(let value) = self { value } else { nil }
+    }
+
+    public var strings: [String] {
+        if case .array(let values) = self { values.compactMap(\.string) } else { [] }
+    }
+
+    /// Indented JSON; a string that holds JSON is shown as that JSON.
+    public var pretty: String {
+        if case .string(let text) = self {
+            guard let data = text.data(using: .utf8), let parsed = try? JSONDecoder().decode(JSONValue.self, from: data),
+                  case .object = parsed else { return text }
+            return parsed.pretty
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return (try? encoder.encode(self)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    }
 }

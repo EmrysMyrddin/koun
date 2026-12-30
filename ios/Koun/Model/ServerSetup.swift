@@ -26,7 +26,7 @@ enum ServerSetup {
             result = ("Réglages enregistrés, mais le serveur ne répond pas : \(error.localizedDescription)", false)
         }
         await Uploader.shared.restart()
-        await library.refresh()
+        await PlanStore.shared.refreshAll()
         return result
     }
 }

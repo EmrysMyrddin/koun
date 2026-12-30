@@ -68,10 +68,69 @@ public struct KounClient: Sendable {
         _ = try await send(request("api/captures/\(capture.koun)/retry", json: ""))
     }
 
+    /// Answers the reviewer's question; the capture goes back to the next review with the answer.
+    public func answer(capture: UUID, _ text: String) async throws {
+        let body = try JSONEncoder().encode(["answer": text])
+        _ = try await send(request("api/captures/\(capture.koun)/answer", json: String(decoding: body, as: UTF8.self)))
+    }
+
+    public func now() async throws -> NowPlan {
+        try await decode(NowPlan.self, request("api/now"))
+    }
+
+    /// Items dated between `from` and `to` included, active or done.
+    public func items(from: Day, to: Day) async throws -> [ItemRecord] {
+        let range = [URLQueryItem(name: "from", value: from.description), URLQueryItem(name: "to", value: to.description)]
+        return try await decode([ItemRecord].self, request("api/items", query: range))
+    }
+
+    public func reviewer() async throws -> ReviewerStatus {
+        try await decode(ReviewerStatus.self, request("api/reviewer"))
+    }
+
+    public func review(_ id: Int) async throws -> ReviewBatch {
+        try await decode(ReviewBatch.self, request("api/reviews/\(id)"))
+    }
+
+    /// Reviews the waiting captures now instead of at the next batch.
+    public func runReview() async throws {
+        _ = try await send(request("api/reviews/run", json: ""))
+    }
+
+    /// What changes on the server, as it happens: the name of each event (`capture`, `item`, `review`,
+    /// `resync`). Ends with an error when the connection drops; reconnecting is up to the caller.
+    public func changes() -> AsyncThrowingStream<String, Error> {
+        var events = request("api/events")
+        events.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        // The server sends a keep-alive every 15 s.
+        events.timeoutInterval = 45
+        let request = events
+        let session = session
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let (bytes, response) = try await session.bytes(for: request)
+                    switch (response as? HTTPURLResponse)?.statusCode {
+                    case 200: break
+                    case 401: throw KounError.unauthorized
+                    case let status: throw KounError.server(status: status ?? 0, message: "")
+                    }
+                    for try await line in bytes.lines where line.hasPrefix("event:") {
+                        continuation.yield(line.dropFirst(6).trimmingCharacters(in: .whitespaces))
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
     // MARK: -
 
-    private func request(_ path: String, json body: String? = nil) -> URLRequest {
-        var request = URLRequest(url: config.url(path))
+    private func request(_ path: String, query: [URLQueryItem] = [], json body: String? = nil) -> URLRequest {
+        var request = URLRequest(url: config.url(path, query: query))
         request.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 20
         if let body {

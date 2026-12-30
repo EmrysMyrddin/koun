@@ -47,6 +47,13 @@ public enum KounDates {
         return components
     }
 
+    /// The day of a `Day` or a `DayTime`, and its time ("13:30") when there is one.
+    public static func itemDay(_ string: String) -> (day: Day, time: String?)? {
+        guard let parts = itemDate(string), let year = parts.year, let month = parts.month, let day = parts.day else { return nil }
+        let time = parts.hour.map { String(format: "%02d:%02d", $0, parts.minute ?? 0) }
+        return (Day(year: year, month: month, day: day), time)
+    }
+
     /// `ven. 1 janv.` or `ven. 1 janv. à 13:30`; the raw string when it cannot be read.
     public static func displayItemDate(_ string: String, time: String? = nil) -> String {
         guard var components = itemDate(string) else { return string }

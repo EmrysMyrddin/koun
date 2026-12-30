@@ -31,8 +31,9 @@ public struct ServerConfig: Hashable, Sendable {
         self.init(baseURL: baseURL, apiKey: apiKey)
     }
 
-    public func url(_ path: String) -> URL {
-        baseURL.appending(path: path)
+    public func url(_ path: String, query: [URLQueryItem] = []) -> URL {
+        let url = baseURL.appending(path: path)
+        return query.isEmpty ? url : url.appending(queryItems: query)
     }
 }
 

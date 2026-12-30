@@ -20,6 +20,10 @@ embedded and installs on the paired watch. Then connect it to the server: on the
 the app (Captures or Réglages) or with the iPhone's Camera. Or, in the app's
 Réglages tab, enter the server URL and the API key (`KOUN_API_KEY`) by hand.
 
+In Debug builds, launch arguments help in the simulator, which can neither scan nor open a link without
+asking: `-KounSetup "koun://setup?url=…&key=…"` connects, `-KounTab agenda|captures|settings` opens a tab,
+`-KounCapture <id>` a capture's page, `-KounDay 2027-01-01` a day of the agenda.
+
 `KounCore` is a Swift package with no UI, tested on the Mac:
 
 ```sh
@@ -30,8 +34,8 @@ cd ios/KounCore && swift test
 
 | Path | What |
 |---|---|
-| `KounCore/` | Shared by the iPhone and the watch: API types and client, local capture store, upload preparation and retry policy, audio compression, watch transfer format. |
-| `Koun/` | The iPhone app: recorder, background uploader, capture list and detail, settings, App Intents. |
+| `KounCore/` | Shared by the iPhone and the watch: API types and client (live updates included), calendar days and French dates as the dashboard writes them, local capture store, upload preparation and retry policy, audio compression, watch transfer format. |
+| `Koun/` | The iPhone app, with the dashboard's pages as tabs: Maintenant, Agenda (6-week grid or a week, a day in a sheet), Captures and a capture's page; plus the recorder, background uploader, settings, App Intents. `PlanStore` keeps what is shown up to date with the server's live updates. |
 | `Shared/` | Compiled into the app and the widget extension: the capture intents and the Live Activity's attributes. |
 | `KounWidgets/` | Widget extension: the "Capturer" control (Control Center, Lock Screen, Action button) and the recording Live Activity. |
 | `KounWatch/` | The watch app: records and hands recordings to the iPhone. |

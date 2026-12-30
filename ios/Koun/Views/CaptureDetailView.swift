@@ -1,93 +1,165 @@
 import KounCore
 import SwiftUI
 
+/// A voice message: where it is, the reviewer's question, what was said, what Koun made of it, and how.
 struct CaptureDetailView: View {
     let id: UUID
     @Environment(CaptureLibrary.self) private var library
     @Environment(Uploader.self) private var uploader
+    @Environment(PlanStore.self) private var plan
     @State private var detail: CaptureDetail?
-    @State private var error: String?
+    @State private var review: ReviewBatch?
     @State private var loadError: String?
+    @State private var confirmRetry = false
 
     private var row: CaptureRow? { library.row(id) }
     private var capture: Capture? { detail?.capture ?? row?.server }
-    private var isOnServer: Bool { row?.server != nil || row?.local?.state == .confirmed }
+    /// The server has it, or may: an older capture is not in the list.
+    private var isOnServer: Bool { row == nil || row?.server != nil || row?.local?.state == .confirmed }
+    private var answers: [Answer] { detail?.answers ?? [] }
+    private var reviewer: Bool { plan.reviewer?.enabled ?? false }
+    /// Answered, and back in the reviewer's queue.
+    private var answerPending: Bool {
+        guard let capture else { return false }
+        return capture.question == nil && capture.reviewId == nil && reviewer && !answers.isEmpty
+    }
 
     var body: some View {
+        let today = Day.today()
         List {
             Section {
-                LabeledContent("Enregistré", value: (capture?.recordedAt ?? row?.recordedAt ?? .now).kounLabel)
-                if let capture {
-                    LabeledContent("État", value: capture.status.label)
-                } else if let local = row?.local {
-                    LabeledContent("État", value: localState(local))
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(heading(today: today)).font(.title2.weight(.bold))
+                    Wrap(spacing: 10, lineSpacing: 4) {
+                        if let capture {
+                            StatusPill(capture.status)
+                            IconText("Reçu à \(French.time(capture.receivedAt))", systemImage: "clock")
+                        } else if let local = row?.local {
+                            StatusPill(localState(local), tint: local.state == .rejected ? .kounDanger : .secondary)
+                        }
+                        if let review, review.status == .done, let at = review.completedAt {
+                            IconText("Relu \(French.moment(at, today: today))", systemImage: "sparkles")
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 4, trailing: 4))
                 if let error = row?.local?.lastError, row?.local?.state != .confirmed {
-                    Text(error).foregroundStyle(.red)
+                    Text(error).foregroundStyle(Color.kounDanger)
                 }
                 if row?.local?.state == .rejected {
                     Button("Renvoyer") { Task { await uploader.resend(id) } }
                 }
                 if let loadError {
-                    Text(loadError).font(.callout).foregroundStyle(.secondary)
+                    Label(loadError, systemImage: "wifi.slash").font(.footnote).foregroundStyle(.secondary)
+                }
+                if let capture, capture.status.isProcessing {
+                    Steps(status: capture.status, reviewer: reviewer)
+                }
+            }
+
+            if let capture, capture.status == .failed {
+                Section {
+                    Label("Le traitement a échoué", systemImage: "exclamationmark.triangle.fill")
+                        .font(.headline)
+                        .foregroundStyle(Color.kounDanger)
+                    Text(capture.error ?? "Erreur inconnue").font(.callout)
+                    Button {
+                        Task { await plan.retry(id) }
+                    } label: {
+                        Label("Relancer", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Text("L'audio est conservé : rien n'est perdu.").font(.caption).foregroundStyle(.secondary)
                 }
             }
 
             if let question = capture?.question {
-                Section("Question") {
-                    Text(question).font(.title3)
-                    Button("C'est réglé") { act { try await $0.clearQuestion(capture: id) } }
-                        .buttonStyle(.borderedProminent)
-                }
-            }
-
-            if capture?.status == .failed {
                 Section {
-                    Text(capture?.error ?? "Échec du traitement.").foregroundStyle(.red)
-                    Button("Relancer") { act { try await $0.retry(capture: id) } }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("Le relecteur vous demande", systemImage: "questionmark.bubble.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.tint)
+                        Text(question).font(.title3)
+                        AnswerField(capture: id, placeholder: "Votre réponse… (par exemple « le 8 »)")
+                        Button("Ignorer la question") { Task { await plan.clearQuestion(id) } }
+                            .buttonStyle(.borderless)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 4)
                 }
             }
 
-            Section("Audio") {
-                AudioPlayerView(id: id)
+            if answerPending {
+                Section {
+                    Label("Réponse enregistrée", systemImage: "checkmark.circle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.kounOK)
+                    ForEach(answers, id: \.at) { answer in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(answer.question).foregroundStyle(.secondary)
+                            Text(answer.answer)
+                        }
+                    }
+                    Text("Le relecteur en tiendra compte à son prochain passage.").font(.caption).foregroundStyle(.secondary)
+                    Button {
+                        Task { await plan.runReview() }
+                    } label: {
+                        Label("Relire maintenant", systemImage: "sparkles")
+                    }
+                }
             }
 
-            if let transcript = capture?.transcript, !transcript.isEmpty {
-                Section("Transcription") {
-                    Text(transcript).textSelection(.enabled)
+            Section("Message") {
+                if isOnServer {
+                    AudioPlayerView(id: id)
+                }
+                transcript
+                if let summary = review?.summary, let review {
+                    Note(symbol: "sparkles", who: "Relecture du lot #\(review.id)", text: summary)
+                }
+                if !answerPending {
+                    ForEach(answers, id: \.at) { answer in
+                        Note(symbol: "questionmark.bubble", who: "Le relecteur a demandé : \(answer.question)", text: "Vous avez répondu : « \(answer.answer) »")
+                    }
                 }
             }
 
             if let detail, !detail.items.isEmpty {
-                Section("Éléments") {
+                Section {
                     ForEach(detail.items) { record in
-                        ItemRow(record: record) { action in
-                            act { client in
-                                switch action {
-                                case .complete: try await client.complete(item: record.id)
-                                case .cancel: try await client.cancel(item: record.id)
-                                case .reopen: try await client.reopen(item: record.id)
-                                }
+                        ItemCard(record: record, changes: detail.changes.filter { $0.itemId == record.id }, today: today)
+                    }
+                } header: {
+                    Text("Ce que Koun en a fait · \(detail.items.count)")
+                }
+            }
+
+            if let detail {
+                Section("Coulisses") {
+                    if let event = detail.events.last(where: { $0.kind == "classified" && $0.data != nil }) {
+                        FastPass(event: event, today: today)
+                    }
+                    if let review {
+                        ReviewPass(review: review, detail: detail, today: today)
+                    }
+                    Journal(events: detail.events)
+                    if capture?.status.isProcessing == false {
+                        HStack {
+                            Text("Retranscrire l'audio et refaire les deux analyses depuis le début.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button {
+                                confirmRetry = true
+                            } label: {
+                                Label("Relancer", systemImage: "arrow.clockwise")
                             }
-                        }
-                    }
-                }
-            }
-
-            if let detail, !detail.changes.isEmpty {
-                Section("Historique") {
-                    ForEach(detail.changes.reversed()) { change in
-                        ChangeRow(change: change, items: detail.items)
-                    }
-                }
-            }
-
-            if let detail, !detail.events.isEmpty {
-                Section("Journal") {
-                    ForEach(detail.events.reversed()) { event in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(event.message).foregroundStyle(event.isError ? .red : .primary)
-                            Text(event.at.kounLabel).font(.caption).foregroundStyle(.secondary)
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
                         }
                     }
                 }
@@ -96,19 +168,38 @@ struct CaptureDetailView: View {
         .navigationTitle("Capture")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
-        .task(id: isOnServer) {
+        .task(id: "\(isOnServer) \(plan.revision)") {
             guard isOnServer else { return }
-            // No push yet: poll while the first pass runs.
-            while !Task.isCancelled {
-                await load()
-                guard detail?.capture.status.isProcessing == true else { break }
+            await load()
+            // Without live updates, follow the first pass by asking.
+            while !Task.isCancelled, !plan.isLive, detail?.capture.status.isProcessing == true {
                 try? await Task.sleep(for: .seconds(3))
+                await load()
             }
         }
-        .alert("Erreur", isPresented: .constant(error != nil)) {
-            Button("OK") { error = nil }
+        .confirmationDialog("Relancer le traitement ?", isPresented: $confirmRetry, titleVisibility: .visible) {
+            Button("Relancer") { Task { await plan.retry(id) } }
         } message: {
-            Text(error ?? "")
+            Text("Ce que Koun en avait fait sera remplacé.")
+        }
+    }
+
+    private func heading(today: Day) -> String {
+        let recorded = capture?.recordedAt ?? row?.recordedAt ?? .now
+        return "\(French.capitalize(French.longDate(Day(recorded), today: today))), \(French.time(recorded))"
+    }
+
+    @ViewBuilder
+    private var transcript: some View {
+        switch capture?.transcript {
+        case let text? where !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
+            Text(text).textSelection(.enabled)
+        case .some:
+            Text("Aucune parole détectée.").italic().foregroundStyle(.secondary)
+        case nil where capture?.status.isProcessing == true:
+            Text("La transcription arrive dans quelques secondes…").italic().foregroundStyle(.secondary)
+        case nil:
+            Text(capture == nil ? "Pas encore envoyé au serveur." : "Pas encore de transcription.").italic().foregroundStyle(.secondary)
         }
     }
 
@@ -116,8 +207,8 @@ struct CaptureDetailView: View {
         switch local.state {
         case .recording: "Enregistrement…"
         case .pending: uploader.sending.contains(local.id) ? "Envoi…" : "En attente d'envoi"
-        case .confirmed: CaptureStatus.received.label
-        case .rejected: "❌ Refusé par le serveur"
+        case .confirmed: CaptureStatus.received.pillLabel
+        case .rejected: "Refusé par le serveur"
         }
     }
 
@@ -128,39 +219,210 @@ struct CaptureDetailView: View {
             self.detail = detail
             library.merge(detail.capture)
             loadError = nil
+            if let reviewId = detail.capture.reviewId {
+                review = try? await client.review(reviewId)
+            } else {
+                review = nil
+            }
         } catch {
             loadError = error.localizedDescription
         }
     }
+}
 
-    private func act(_ action: @escaping (KounClient) async throws -> Void) {
-        guard let client = library.client else { return }
-        Task {
-            do {
-                try await action(client)
-            } catch {
-                self.error = error.localizedDescription
+/// Where the first pass is: received, transcription, analysis, then review.
+private struct Steps: View {
+    let status: CaptureStatus
+    let reviewer: Bool
+
+    var body: some View {
+        let names = ["Reçu", "Transcription", "Analyse"] + (reviewer ? ["Relecture"] : [])
+        let current = status == .classifying ? 2 : 1
+        HStack(spacing: 6) {
+            ForEach(Array(names.enumerated()), id: \.offset) { index, name in
+                VStack(spacing: 4) {
+                    Capsule()
+                        .fill(index <= current ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary))
+                        .frame(height: 4)
+                        .opacity(index == current ? 0.6 : 1)
+                    HStack(spacing: 3) {
+                        if index < current { Image(systemName: "checkmark") }
+                        if index == current { ProgressView().controlSize(.mini) }
+                        Text(name)
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(index <= current ? .primary : .secondary)
+                }
             }
-            await load()
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Traitement : \(names[current])")
+    }
+}
+
+private struct Note: View {
+    let symbol: String
+    let who: String
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(.tint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(who).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text(text).font(.callout)
+            }
         }
     }
 }
 
-private struct ChangeRow: View {
-    let change: ItemChange
-    let items: [ItemRecord]
+/// An analysis in "Coulisses", folded under its title.
+private struct Analysis<Content: View>: View {
+    let symbol: String
+    let title: String
+    let sub: String
+    var expanded = false
+    @ViewBuilder let content: Content
+    @State private var isExpanded: Bool?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("\(change.actor.label) \(change.actionLabel) « \(title) »")
-            if let reason = change.reason {
-                Text(reason).font(.callout).foregroundStyle(.secondary)
+        DisclosureGroup(isExpanded: Binding { isExpanded ?? expanded } set: { isExpanded = $0 }) {
+            VStack(alignment: .leading, spacing: 12) { content }
+                .padding(.vertical, 6)
+        } label: {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.subheadline.weight(.semibold))
+                    Text(sub).font(.caption).foregroundStyle(.secondary)
+                }
+            } icon: {
+                Image(systemName: symbol).foregroundStyle(.tint)
             }
-            Text(change.at.kounLabel).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+private struct Reasoning: View {
+    let text: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Raisonnement").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            if let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+                Text(text).font(.callout).textSelection(.enabled)
+            } else {
+                Text("Le modèle n'a pas partagé son raisonnement.").font(.callout).italic().foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// A model's raw answer, folded.
+private struct Raw: View {
+    let title: String
+    let text: String?
+
+    var body: some View {
+        if let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            DisclosureGroup(title) {
+                ScrollView(.horizontal) {
+                    Text(text).font(.caption.monospaced()).textSelection(.enabled).padding(.vertical, 4)
+                }
+            }
+            .font(.caption)
+        }
+    }
+}
+
+private struct FastPass: View {
+    let event: CaptureEvent
+    let today: Day
+
+    var body: some View {
+        Analysis(symbol: "bolt", title: "Tri rapide", sub: "\(French.moment(event.at, today: today)) · \(event.message)") {
+            Reasoning(text: event.data?["reasoning"]?.string)
+            Raw(title: "Réponse brute du modèle", text: event.data?["model_output"]?.pretty)
+        }
+    }
+}
+
+private struct ReviewPass: View {
+    let review: ReviewBatch
+    let detail: CaptureDetail
+    let today: Day
+
+    var body: some View {
+        let others = max(review.captures.count - 1, 0)
+        let state = switch review.status {
+        case .submitted: " · en cours…"
+        case .failed: " · échec"
+        default: ""
+        }
+        let with = others == 0 ? "" : " · avec \(others) \(others > 1 ? "autres messages" : "autre message")"
+        let sub = "lot #\(review.id) · \(French.moment(review.completedAt ?? review.createdAt, today: today))\(state)\(with)"
+        Analysis(symbol: "brain", title: "Relecture", sub: sub, expanded: true) {
+            if let error = review.error {
+                Label(error, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(Color.kounDanger)
+            }
+            if review.status == .done {
+                let (applied, refused) = outcome
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Ce qu'il a changé").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    if applied.isEmpty && refused.isEmpty {
+                        Text("Rien : tout était juste.").font(.callout).italic().foregroundStyle(.secondary)
+                    }
+                    ForEach(applied, id: \.self) { change in
+                        Label(change, systemImage: "checkmark").font(.callout).labelStyle(Tinted(tint: .kounOK))
+                    }
+                    ForEach(refused, id: \.self) { change in
+                        Label(change, systemImage: "lock").font(.callout).labelStyle(Tinted(tint: .kounDanger))
+                    }
+                }
+            }
+            if review.status != .submitted {
+                Reasoning(text: review.reasoning)
+                Raw(title: "Réponse brute du modèle", text: review.output.map { JSONValue.string($0).pretty })
+            }
         }
     }
 
-    private var title: String {
-        change.item?.title ?? items.first { $0.id == change.itemId }?.item.title ?? "élément \(change.itemId)"
+    /// What the reviewer changed on this capture, from the event its review left.
+    private var outcome: ([String], [String]) {
+        guard let data = detail.events.last(where: { $0.at >= review.createdAt && $0.data?["applied"] != nil })?.data else {
+            return ([], [])
+        }
+        // "élément 72 corrigé — …" reads better with the item's title.
+        let named = { (text: String) in
+            detail.items.reduce(text) { text, record in
+                text.replacingOccurrences(of: "élément \(record.id) ", with: "« \(record.title) » ")
+            }
+        }
+        return ((data["applied"]?.strings ?? []).map(named), (data["refused"]?.strings ?? []).map(named))
+    }
+}
+
+private struct Journal: View {
+    let events: [CaptureEvent]
+
+    var body: some View {
+        Analysis(symbol: "clock.arrow.circlepath", title: "Journal", sub: "\(events.count) \(events.count > 1 ? "événements" : "événement")") {
+            ForEach(events) { event in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(event.message)
+                            .font(.callout)
+                            .foregroundStyle(event.isError ? Color.kounDanger : event.kind == "action" ? Color.accentColor : .primary)
+                        Spacer()
+                        Text(event.at.formatted(.dateTime.day(.twoDigits).month(.twoDigits).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits)))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    // The first pass's data is shown above.
+                    if event.kind != "classified", let data = event.data {
+                        Raw(title: "Détails", text: data.pretty)
+                    }
+                }
+            }
+        }
     }
 }

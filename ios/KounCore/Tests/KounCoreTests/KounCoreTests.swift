@@ -25,6 +25,8 @@ import Testing
         #expect(KounDates.displayItemDate("vendredi 2027-01-01 13:30") == "ven. 1 janv. à 13:30")
         #expect(KounDates.displayItemDate("lundi 2027-01-04", time: "09:05") == "lun. 4 janv. à 09:05")
         #expect(KounDates.displayItemDate("n'importe quoi") == "n'importe quoi")
+        #expect(KounDates.itemDay("vendredi 2027-01-01 13:30")! == (Day(year: 2027, month: 1, day: 1), "13:30"))
+        #expect(KounDates.itemDay("lundi 2027-01-04")?.time == nil)
     }
 }
 
@@ -92,6 +94,9 @@ import Testing
         #expect(config.baseURL.absoluteString == "https://koun.example:8443")
         #expect(config.apiKey == "a+b=")
 
+        #expect(config.url("api/items", query: [URLQueryItem(name: "from", value: "2026-12-28")]).absoluteString
+            == "https://koun.example:8443/api/items?from=2026-12-28")
+
         #expect(ServerConfig(setupLink: URL(string: "koun://record")!) == nil)
         #expect(ServerConfig(setupLink: URL(string: "koun://setup?url=ftp%3A%2F%2Fx&key=k")!) == nil)
         #expect(ServerConfig(setupLink: URL(string: "koun://setup?url=http%3A%2F%2Fx")!) == nil)
@@ -149,7 +154,8 @@ import Testing
         let store = CaptureStore(directory: try temporaryDirectory())
         var old = LocalCapture(recordedAt: .now.addingTimeInterval(-100), origin: .phone, state: .confirmed)
         old.confirmedAt = .now.addingTimeInterval(-8 * 24 * 3600)
-        let recent = LocalCapture(origin: .watch, state: .pending)
+        // Whole seconds: the store keeps milliseconds.
+        let recent = LocalCapture(recordedAt: Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded()), origin: .watch, state: .pending)
         try store.save(old)
         try store.save(recent)
         try Data([1]).write(to: store.audioURL(old.id))
@@ -270,4 +276,138 @@ private func temporaryDirectory() throws -> URL {
     let url = FileManager.default.temporaryDirectory.appending(path: "koun-tests-\(UUID().koun)")
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
+}
+
+@Suite struct DayTests {
+    @Test func countsDaysAndWeeks() throws {
+        let day = try #require(Day("2026-12-29"))
+        #expect(day.description == "2026-12-29")
+        #expect(day.weekdayFromMonday == 1)
+        #expect(day.monday == Day(year: 2026, month: 12, day: 28))
+        #expect(day.adding(days: 3) == Day(year: 2027, month: 1, day: 1))
+        #expect(day.adding(weeks: -1) == Day(year: 2026, month: 12, day: 22))
+        #expect(day.days(to: Day(year: 2027, month: 2, day: 5)) == 38)
+        #expect(Day(year: 2027, month: 1, day: 3).isoWeek == 53)
+        #expect(Day(year: 2027, month: 1, day: 4).isoWeek == 1)
+        #expect(Day("2026-13-01") == nil)
+        #expect(Day(year: 2026, month: 12, day: 31) < Day(year: 2027, month: 1, day: 1))
+    }
+
+    @Test func takesTheDayInATimeZone() throws {
+        let date = try #require(KounDates.parse("2026-12-29T23:30:00Z"))
+        #expect(Day(date, in: TimeZone(identifier: "Europe/Paris")!) == Day(year: 2026, month: 12, day: 30))
+        #expect(Day(date, in: .gmt) == Day(year: 2026, month: 12, day: 29))
+    }
+}
+
+@Suite struct FrenchTests {
+    let today = Day(year: 2026, month: 12, day: 29)
+
+    @Test func writesDatesLikeTheDashboard() {
+        #expect(French.longDate(Day(year: 2027, month: 1, day: 1), today: today) == "vendredi 1er janvier")
+        #expect(French.longDate(Day(year: 2027, month: 12, day: 3), today: today) == "vendredi 3 décembre 2027")
+        #expect(French.weekdayDate(Day(year: 2026, month: 12, day: 30), today: today) == "Mer. 30 déc.")
+        #expect(French.weekdayDay(Day(year: 2026, month: 12, day: 28)) == "Lun. 28")
+        #expect(French.relativeDay(Day(year: 2026, month: 12, day: 28), today: today) == "hier")
+        #expect(French.daysAway(21) == "dans 3 semaines")
+        #expect(French.daysAgo(1) == "hier")
+        #expect(French.duration(90) == "1 h 30")
+        #expect(French.duration(60) == "1 h")
+        #expect(French.minutesAgo(125) == "il y a 2 h")
+        #expect(French.range(Day(year: 2026, month: 12, day: 28), Day(year: 2027, month: 2, day: 7), today: today) == "28 déc. – 7 févr.")
+        #expect(French.range(Day(year: 2027, month: 1, day: 4), Day(year: 2027, month: 1, day: 10), today: today) == "4 janv. – 10 janv.")
+    }
+
+    @Test func writesMomentsAndSources() throws {
+        let paris = TimeZone(identifier: "Europe/Paris")!
+        let yesterday = try #require(KounDates.parse("2026-12-28T17:02:00Z"))
+        #expect(French.moment(yesterday, today: today, in: paris) == "hier, 18:02")
+        #expect(French.source(yesterday, today: today, in: paris) == "message d'hier, 18:02")
+        let older = try #require(KounDates.parse("2026-12-26T08:00:00Z"))
+        #expect(French.source(older, today: today, in: paris) == "message du 26 déc.")
+    }
+}
+
+@Suite struct TimingTests {
+    let clock = Clock(today: Day(year: 2026, month: 12, day: 29), time: "10:30")
+
+    func record(_ kind: String, due: String?, time: String? = nil, state: String = "active") throws -> ItemRecord {
+        let json = """
+        {"id": 1, "capture_id": null, "kind": "\(kind)", "item": {"type": "\(kind)", "title": "x"},
+         "doubt": null, "state": "\(state)", "user_locked": false, "task_ref": null,
+         "due_date": \(due.map { "\"\($0)\"" } ?? "null"), "due_time": \(time.map { "\"\($0)\"" } ?? "null"),
+         "created_at": "2026-12-28T18:00:22Z", "updated_at": "2026-12-28T18:00:22Z"}
+        """
+        return try KounJSON.decoder().decode(ItemRecord.self, from: Data(json.utf8))
+    }
+
+    @Test func tellsWhatIsLate() throws {
+        #expect(Timing.isLate(try record("todo", due: "2026-12-28"), clock: clock))
+        #expect(Timing.isLate(try record("reminder", due: "2026-12-29", time: "10:00"), clock: clock))
+        #expect(!Timing.isLate(try record("reminder", due: "2026-12-29", time: "11:00"), clock: clock))
+        #expect(!Timing.isLate(try record("event", due: "2026-12-28"), clock: clock))
+        #expect(!Timing.isLate(try record("todo", due: "2026-12-28", state: "done"), clock: clock))
+        #expect(!Timing.isLate(try record("todo", due: nil), clock: clock))
+    }
+
+    @Test func writesTheTimeColumn() throws {
+        #expect(When.time(try record("event", due: "2026-12-29")).text == "Toute la journée")
+        #expect(When.time(try record("todo", due: "2026-12-29")).text == "Dans la journée")
+        #expect(When.today(try record("reminder", due: "2026-12-29", time: "10:00"), clock: clock)
+            == When(text: "10:00", sub: "il y a 30 min", late: true))
+        #expect(When.overdue(try record("todo", due: "2026-12-26"), clock: clock)
+            == When(text: "Sam. 26", sub: "il y a 3 jours", late: true))
+        #expect(When.later(try record("reminder", due: "2027-01-20", time: "09:00"), clock: clock)
+            == When(text: "Mer. 20 janv.", sub: "dans 3 semaines"))
+        #expect(When.agenda(try record("event", due: "2026-12-27", time: "09:00"), clock: clock).sub == "passé")
+        #expect(When.agenda(try record("todo", due: "2026-12-27"), clock: clock) == When(text: "En retard", late: true))
+    }
+
+    @Test func placesTheNowLine() throws {
+        let ordered = Timing.timedFirst([
+            try record("todo", due: "2026-12-29"),
+            try record("reminder", due: "2026-12-29", time: "10:00"),
+            try record("event", due: "2026-12-29", time: "14:00"),
+        ])
+        #expect(ordered.map(\.dueTime) == ["10:00", "14:00", nil])
+        #expect(Timing.nowLineIndex(ordered, clock: clock) == 1)
+        #expect(Timing.nowLineIndex([try record("todo", due: "2026-12-29")], clock: clock) == nil)
+    }
+}
+
+@Suite struct PlanTests {
+    @Test func decodesNowAndKeepsItInTheCache() throws {
+        let item = """
+        "id": 4, "capture_id": "58925cdd-1c5e-4a22-98b5-785da604a823", "kind": "reminder",
+        "item": {"type": "reminder", "title": "Garage", "at": "mardi 2026-12-29 10:00", "insistence": "important"},
+        "doubt": null, "state": "done", "user_locked": false, "task_ref": null,
+        "due_date": "2026-12-29", "due_time": "10:00",
+        "created_at": "2026-12-28T18:00:22Z", "updated_at": "2026-12-29T09:00:00Z"
+        """
+        let json = """
+        {"date": "2026-12-29", "time": "10:30",
+         "questions": [{"capture_id": "58925cdd-1c5e-4a22-98b5-785da604a823",
+                        "recorded_at": "2026-12-29T10:40:00+01:00", "question": "Ce samedi ?"}],
+         "overdue": [], "today": [{\(item)}], "upcoming": [], "upcoming_until": "2027-01-05",
+         "important_later": [], "later_count": 3, "undated": [], "agents": [],
+         "done_today": [{\(item), "completed_by": "user", "completed_at": "2026-12-29T09:00:00Z"}]}
+        """
+        let plan = try KounJSON.decoder().decode(NowPlan.self, from: Data(json.utf8))
+        #expect(plan.upcomingUntil == Day(year: 2027, month: 1, day: 5))
+        #expect(plan.today[0].dueTime == "10:00")
+        #expect(plan.today[0].item.isImportant)
+        #expect(plan.doneToday[0].completedBy == .user)
+        #expect(plan.doneToday[0].record.title == "Garage")
+        #expect(plan.questions[0].question == "Ce samedi ?")
+        let again = try KounJSON.decoder().decode(NowPlan.self, from: KounJSON.encoder().encode(plan))
+        #expect(again == plan)
+    }
+
+    @Test func readsEventData() throws {
+        let json = #"{"reasoning": "Parce que.", "model_output": "{\"items\": []}", "applied": ["a", "b"]}"#
+        let data = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+        #expect(data["reasoning"]?.string == "Parce que.")
+        #expect(data["applied"]?.strings == ["a", "b"])
+        #expect(data["model_output"]?.pretty == "{\n  \"items\" : [\n\n  ]\n}")
+    }
 }
