@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO items (capture_id, kind, item, doubt, state, user_locked, due_date, due_time, created_at, updated_at)\n         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": []
+  },
+  "hash": "03016913a75bd0532a18bfab7bed4450d7f796d26815c2caec4b7eec20f469e7"
+}

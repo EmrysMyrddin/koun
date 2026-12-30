@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\",\n                  capture_id AS \"capture_id: Hyphenated\",\n                  kind AS \"kind: ItemKind\",\n                  item AS \"item: Json<Item>\",\n                  doubt,\n                  state AS \"state: ItemState\",\n                  user_locked AS \"user_locked: bool\",\n                  vault_path, task_ref,\n                  created_at AS \"created_at: DateTime<Utc>\",\n                  updated_at AS \"updated_at: DateTime<Utc>\"\n           FROM items WHERE capture_id = ? ORDER BY id",
+  "query": "SELECT id AS \"id!\",\n                  capture_id AS \"capture_id: Hyphenated\",\n                  kind AS \"kind: ItemKind\",\n                  item AS \"item: Json<Item>\",\n                  doubt,\n                  state AS \"state: ItemState\",\n                  user_locked AS \"user_locked: bool\",\n                  vault_path, task_ref,\n                  due_date AS \"due_date: NaiveDate\", due_time,\n                  created_at AS \"created_at: DateTime<Utc>\",\n                  updated_at AS \"updated_at: DateTime<Utc>\"\n           FROM items WHERE id = ?",
   "describe": {
     "columns": [
       {
@@ -103,8 +103,30 @@
         }
       },
       {
-        "name": "created_at: DateTime<Utc>",
+        "name": "due_date: NaiveDate",
         "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "items",
+            "name": "due_date"
+          }
+        }
+      },
+      {
+        "name": "due_time",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "items",
+            "name": "due_time"
+          }
+        }
+      },
+      {
+        "name": "created_at: DateTime<Utc>",
+        "ordinal": 11,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -115,7 +137,7 @@
       },
       {
         "name": "updated_at: DateTime<Utc>",
-        "ordinal": 10,
+        "ordinal": 12,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -138,9 +160,11 @@
       false,
       true,
       true,
+      true,
+      true,
       false,
       false
     ]
   },
-  "hash": "885b17ef770d0585fc30b5c338d214d3e36c0e15926434f342f34f535b004205"
+  "hash": "757c3c74de348b1a338187c612f281aa880247d860b6379bc07a57dbe6ecd02f"
 }

@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Hyphenated\", recorded_at AS \"recorded_at: DateTime<FixedOffset>\"\n           FROM captures WHERE id IN (SELECT value FROM json_each(?))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Hyphenated",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "captures",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "recorded_at: DateTime<FixedOffset>",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "captures",
+            "name": "recorded_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "851ea117c39e18cb02f33bb49dbeae225efc8972609201e6d4559c1118a829e4"
+}

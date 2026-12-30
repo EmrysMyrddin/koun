@@ -12,6 +12,7 @@ use crate::{
     classify::{self, Item},
     config::TaskRunnerConfig,
     db::{self, Capture, EventKind},
+    events::Change,
     items::{self, ItemRecord},
     paperclip::Paperclip,
 };
@@ -78,6 +79,10 @@ async fn dispatch_pending(state: &AppState) -> anyhow::Result<()> {
         if let Some(capture) = &capture {
             let message = format!("Tâche confiée à {} ({reference}) : {}", state.task_runner.name(), task.title);
             db::add_event(&state.pool, capture.id, EventKind::Action, &message, None).await?;
+        }
+        state.notify(Change::Item { id: record.id, capture_id: record.capture_id });
+        if let Some(capture_id) = record.capture_id {
+            state.notify(Change::Capture { id: capture_id });
         }
     }
     Ok(())

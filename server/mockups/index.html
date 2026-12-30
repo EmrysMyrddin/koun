@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Maintenant · Koun</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="index.html"><span class="brand-mark"><svg class="icon"><use href="../assets/icons.svg#mic"/></svg></span>Koun</a>
+      <nav>
+        <a class="nav-link" href="index.html" aria-current="page"><svg class="icon"><use href="../assets/icons.svg#sun"/></svg><span class="label">Maintenant</span></a>
+        <a class="nav-link" href="agenda.html"><svg class="icon"><use href="../assets/icons.svg#event"/></svg><span class="label">Agenda</span></a>
+        <a class="nav-link" href="captures.html"><svg class="icon"><use href="../assets/icons.svg#inbox"/></svg><span class="label">Captures</span></a>
+        <a class="nav-link" href="connect.html"><svg class="icon"><use href="../assets/icons.svg#smartphone"/></svg><span class="label">Connecter l'iPhone</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="page-head now-head">
+      <h1>Mardi 29 décembre</h1>
+      <p class="subtitle"><strong>4 choses aujourd'hui</strong> · 1 en retard · 2 faites</p>
+    </div>
+
+    <!-- Open questions from the reviewer: something only the user can settle. -->
+    <div class="ask">
+      <svg class="icon"><use href="../assets/icons.svg#question"/></svg>
+      <div class="text">
+        <a href="capture.html">Le rendez-vous chez le Dr Martin, c'est vendredi 1er janvier (férié) ou vendredi 8 ?</a>
+        <span class="hint">Le relecteur demande · message de 09:52</span>
+        <form class="answer-inline" method="post" action="/captures/58925cdd-1c5e-4a22-98b5-785da604a823/answer">
+          <input class="input" name="answer" placeholder="Votre réponse…" required>
+          <button class="btn btn-sm icon-btn" type="button" title="Dicter"><svg class="icon"><use href="../assets/icons.svg#mic"/></svg></button>
+          <button class="btn btn-sm btn-primary" type="submit">Répondre</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Every action posts the form and comes back here. -->
+    <details class="group late" data-fold="late" open>
+      <summary class="group-title"><svg class="icon chev"><use href="../assets/icons.svg#chevron"/></svg>En retard <span class="count">1</span></summary>
+      <ul class="tasks">
+        <li class="task kind-todo">
+          <form class="inline" method="post" action="/items/60/complete"><button class="tick" type="submit" title="Fait"><svg class="icon"><use href="../assets/icons.svg#check"/></svg></button></form>
+          <div class="task-main">
+            <a class="task-title" href="capture.html">Renvoyer le formulaire de la CAF</a>
+            <div class="task-meta"><span class="k"><svg class="icon"><use href="../assets/icons.svg#todo"/></svg>À faire</span><span>message du 26 déc.</span></div>
+          </div>
+          <div class="when overdue">Lun. 28<small>hier</small></div>
+          <form class="inline" method="post" action="/items/60/cancel"><button class="dismiss" type="submit" title="Annuler"><svg class="icon"><use href="../assets/icons.svg#x"/></svg></button></form>
+        </li>
+      </ul>
+    </details>
+
+    <details class="group" data-fold="someday" open>
+      <summary class="group-title"><svg class="icon chev"><use href="../assets/icons.svg#chevron"/></svg>Quand vous pourrez <span class="count">2</span><span class="sub">sans date</span></summary>
+      <ul class="tasks">
+        <li class="task kind-todo">
+          <form class="inline" method="post" action="/items/58/complete"><button class="tick" type="submit" title="Fait"><svg class="icon"><use href="../assets/icons.svg#check"/></svg></button></form>
+          <div class="task-main">
+            <a class="task-title" href="capture.html">Demander des boutures à Paul</a>
+            <div class="task-meta"><span class="k"><svg class="icon"><use href="../assets/icons.svg#todo"/></svg>À faire</span><span>message de 07:41</span></div>
+          </div>
+          <div class="when"></div>
+          <form class="inline" method="post" action="/items/58/cancel"><button class="dismiss" type="submit" title="Annuler"><svg class="icon"><use href="../assets/icons.svg#x"/></svg></button></form>
+        </li>
+        <li class="task kind-todo">
+          <form class="inline" method="post" action="/items/41/complete"><button class="tick" type="submit" title="Fait"><svg class="icon"><use href="../assets/icons.svg#check"/></svg></button></form>
+          <div class="task-main">
+            <a class="task-title" href="capture.html">Réparer la poignée de la salle de bain</a>
+            <div class="task-meta"><span class="k"><svg class="icon"><use href="../assets/icons.svg#todo"/></svg>À faire</span><span>message du 20 déc.</span></div>
+          </div>
+          <div class="when"></div>
+          <form class="inline" method="post" action="/items/41/cancel"><button class="dismiss" type="submit" title="Annuler"><svg class="icon"><use href="../assets/icons.svg#x"/></svg></button></form>
+        </li>
+      </ul>
+    </details>
+
+    <section class="group">
+      <h2 class="group-title">Aujourd'hui</h2>
+      <ul class="tasks">
+        <li class="task kind-reminder">
+          <form class="inline" method="post" action="/items/68/complete"><button class="tick" type="submit" title="Fait"><svg class="icon"><use href="../assets/icons.svg#check"/></svg></button></form>
+          <div class="task-main">
+            <a class="task-title" href="capture.html">Appeler le garage pour le contrôle technique</a>
+            <div class="task-meta"><span class="k"><svg class="icon"><use href="../assets/icons.svg#reminder"/></svg>Rappel</span><span>message d'hier, 18:02</span></div>
+          </div>
+          <div class="when overdue">10:00<small>il y a 30 min</small></div>
+          <form class="inline" method="post" action="/items/68/cancel"><button class="dismiss" type="submit" title="Annuler"><svg class="icon"><use href="../assets/icons.svg#x"/></svg></button></form>
+        </li>
+
+        <li class="now-line" aria-label="Il est 10:30"><span>10:30</span></li>
+
+        <li class="task kind-event">
+          <form class="inline" method="post" action="/items/69/complete"><button class="tick" type="submit" title="Fait"><svg class="icon"><use href="../assets/icons.svg#check"/></svg></button></form>
+          <div class="task-main">
+            <a class="task-title" href="capture.html">Réunion parents-professeurs</a>
+            <div class="task-meta"><span class="k"><svg class="icon"><use href="../assets/icons.svg#event"/></svg>Événement</span><span>1 h</span><span>École Jean-Jaurès</span></div>
+          </div>
+          <div class="when">14:00</div>
+          <form class="inline" method="post" action="/items/69/cancel"><button class="dismiss" type="submit" title="Annuler"><svg class="icon"><use href="../assets/icons.svg#x"/></svg></button></form>
+        </li>
+
+        <li class="task kind-reminder">
+          <form class="inline" method="post" action="/items/70/complete"><button class="tick" type="submit" title="Fait"><svg class="icon"><use href="../assets/icons.svg#check"/></svg></button></form>
+          <div class="task-main">
+            <a class="task-title" href="capture.html">Sortir les poubelles</a>
+            <div class="task-meta"><span class="k"><svg class="icon"><use href="../assets/icons.svg#reminder"/></svg>Rappel</span><span>message d'hier, 18:02</span></div>
+          </div>
+          <div class="when">18:30</div>
+          <form class="inline" method="post" action="/items/70/cancel"><button class="dismiss" type="submit" title="Annuler"><svg class="icon"><use href="../assets/icons.svg#x"/></svg></button></form>
+        </li>
+
+        <li class="task kind-todo">
+          <form class="inline" method="post" action="/items/66/complete"><button class="tick" type="submit" title="Fait"><svg class="icon"><use href="../assets/icons.svg#check"/></svg></button></form>
+          <div class="task-main">
+            <a class="task-title" href="capture.html">Déposer le colis à la poste</a>
+            <div class="task-meta"><span class="k"><svg class="icon"><use href="../assets/icons.svg#todo"/></svg>À faire</span><span>message du 27 déc.</span></div>
+          </div>
+          <div class="when">Dans la journée</div>
+          <form class="inline" method="post" action="/items/66/cancel"><button class="dismiss" type="submit" title="Annuler"><svg class="icon"><use href="../assets/icons.svg#x"/></svg></button></form>
+        </li>
+      </ul>
+    </section>
+
+    <section class="group">
+      <h2 class="group-title">À venir <span class="sub">les 7 prochains jours</span></h2>
+      <ul class="tasks">
+        <li class="day-sep">Demain · mercredi 30</li>
+        <li class="task kind-reminder">
+          <form class="inline" method="post" action="/items/71/complete"><button class="tick" type="submit" title="Fait"><svg class="icon"><use href="../assets/icons.svg#check"/></svg></button></form>
+          <div class="task-main">
+            <a class="task-title" href="capture.html">Appeler la mairie pour le passeport</a>
+            <div class="task-meta"><span class="k"><svg class="icon"><use href="../assets/icons.svg#reminder"/></svg>Rappel</span><span>message de 09:52</span></div>
+          </div>
+          <div class="when">10:00</div>
+          <form class="inline" method="post" action="/items/71/cancel"><button class="dismiss" type="submit" title="Annuler"><svg class="icon"><use href="../assets/icons.svg#x"/></svg></button></form>
+        </li>
+
+        <li class="day-sep">Vendredi 1er janvier</li>
+        <li class="task kind-reminder important">
+          <form class="inline" method="post" action="/items/75/complete"><button class="tick" type="submit" title="Fait"><svg class="icon"><use href="../assets/icons.svg#check"/></svg></button></form>
+          <div class="task-main">
+            <a class="task-title" href="capture.html">Partir chez le Dr Martin</a>
+            <div class="task-meta"><span class="k"><svg class="icon"><use href="../assets/icons.svg#reminder"/></svg>Rappel</span><span>message de 09:52</span></div>
+          </div>
+          <div class="when">12:30</div>
+          <form class="inline" method="post" action="/items/75/cancel"><button class="dismiss" type="submit" title="Annuler"><svg class="icon"><use href="../assets/icons.svg#x"/></svg></button></form>
+        </li>
+        <li class="task kind-event">
+          <form class="inline" method="post" action="/items/72/complete"><button class="tick" type="submit" title="Fait"><svg class="icon"><use href="../assets/icons.svg#check"/></svg></button></form>
+          <div class="task-main">
+            <a class="task-title" href="capture.html">Rendez-vous chez le Dr Martin</a>
+            <div class="task-meta"><span class="k"><svg class="icon"><use href="../assets/icons.svg#event"/></svg>Événement</span><span class="warn"><svg class="icon"><use href="../assets/icons.svg#alert"/></svg>Date à confirmer</span></div>
+          </div>
+          <div class="when">13:30</div>
+          <form class="inline" method="post" action="/items/72/cancel"><button class="dismiss" type="submit" title="Annuler"><svg class="icon"><use href="../assets/icons.svg#x"/></svg></button></form>
+        </li>
+
+        <li class="day-sep">Lundi 4 janvier</li>
+        <li class="task kind-event">
+          <form class="inline" method="post" action="/items/80/complete"><button class="tick" type="submit" title="Fait"><svg class="icon"><use href="../assets/icons.svg#check"/></svg></button></form>
+          <div class="task-main">
+            <a class="task-title" href="capture.html">Rentrée scolaire</a>
+            <div class="task-meta"><span class="k"><svg class="icon"><use href="../assets/icons.svg#event"/></svg>Événement</span><span>École Jean-Jaurès</span></div>
+          </div>
+          <div class="when">8:30</div>
+          <form class="inline" method="post" action="/items/80/cancel"><button class="dismiss" type="submit" title="Annuler"><svg class="icon"><use href="../assets/icons.svg#x"/></svg></button></form>
+        </li>
+
+        <!-- Important items, however far away: they must not slip by unnoticed. -->
+        <li class="day-sep important-sep"><svg class="icon"><use href="../assets/icons.svg#zap"/></svg>Plus loin, mais important</li>
+        <li class="task kind-todo important">
+          <form class="inline" method="post" action="/items/63/complete"><button class="tick" type="submit" title="Fait"><svg class="icon"><use href="../assets/icons.svg#check"/></svg></button></form>
+          <div class="task-main">
+            <a class="task-title" href="capture.html">Renouveler la carte d'identité</a>
+            <div class="task-meta"><span class="k"><svg class="icon"><use href="../assets/icons.svg#todo"/></svg>À faire</span><span>date limite</span></div>
+          </div>
+          <div class="when">Mer. 20 janv.<small>dans 3 semaines</small></div>
+          <form class="inline" method="post" action="/items/63/cancel"><button class="dismiss" type="submit" title="Annuler"><svg class="icon"><use href="../assets/icons.svg#x"/></svg></button></form>
+        </li>
+      </ul>
+      <a class="more-link" href="agenda.html">Tout l'agenda <span class="hint">· 5 autres après le 5 janvier</span><svg class="icon"><use href="../assets/icons.svg#chevron"/></svg></a>
+    </section>
+
+    <section class="group">
+      <h2 class="group-title">Les agents s'en occupent</h2>
+      <ul class="tasks">
+        <li class="task kind-agent agent">
+          <form class="inline" method="post" action="/items/76/complete"><button class="tick" type="submit" title="Fait"><svg class="icon"><use href="../assets/icons.svg#check"/></svg></button></form>
+          <div class="task-main">
+            <a class="task-title" href="capture.html">Écrire à Claire pour les photos du week-end</a>
+            <div class="task-meta"><span class="k"><svg class="icon"><use href="../assets/icons.svg#agent"/></svg>Agent</span><span>confiée à 10:22</span></div>
+          </div>
+          <div class="when">KOU-7</div>
+          <form class="inline" method="post" action="/items/76/cancel"><button class="dismiss" type="submit" title="Annuler"><svg class="icon"><use href="../assets/icons.svg#x"/></svg></button></form>
+        </li>
+      </ul>
+    </section>
+
+    <details class="disclosure done-today">
+      <summary><svg class="icon chev"><use href="../assets/icons.svg#chevron"/></svg>Fait aujourd'hui · 2</summary>
+      <ul class="tasks">
+        <li class="task kind-todo closed">
+          <span class="tick"><svg class="icon"><use href="../assets/icons.svg#check"/></svg></span>
+          <div class="task-main">
+            <a class="task-title" href="capture.html">Rassembler les papiers du passeport</a>
+            <div class="task-meta"><span>par vous, 10:40</span></div>
+          </div>
+          <div class="when"></div>
+          <form class="inline" method="post" action="/items/73/reopen"><button class="dismiss" type="submit" title="Rouvrir"><svg class="icon"><use href="../assets/icons.svg#undo"/></svg></button></form>
+        </li>
+        <li class="task kind-agent closed">
+          <span class="tick"><svg class="icon"><use href="../assets/icons.svg#check"/></svg></span>
+          <div class="task-main">
+            <a class="task-title" href="capture.html">Mail au propriétaire pour la fuite</a>
+            <div class="task-meta"><span>par l'agent, 09:15 — « Le brouillon est dans une note. »</span></div>
+          </div>
+          <div class="when"></div>
+          <form class="inline" method="post" action="/items/52/reopen"><button class="dismiss" type="submit" title="Rouvrir"><svg class="icon"><use href="../assets/icons.svg#undo"/></svg></button></form>
+        </li>
+      </ul>
+    </details>
+  </main>
+  <script>
+    // Folded sections stay folded: every action reloads the page.
+    for (const section of document.querySelectorAll("details[data-fold]")) {
+      const key = "koun.fold." + section.dataset.fold;
+      if (localStorage.getItem(key) === "closed") section.open = false;
+      section.addEventListener("toggle", () => localStorage.setItem(key, section.open ? "open" : "closed"));
+    }
+  </script>
+</body>
+</html>

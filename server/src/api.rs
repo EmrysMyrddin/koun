@@ -1,11 +1,11 @@
 use axum::{
     Extension, Json,
     body::Body,
-    extract::{Multipart, Path, State},
+    extract::{Multipart, Path, Query, State},
     http::{Request, StatusCode},
     response::{IntoResponse, Response},
 };
-use chrono::{DateTime, FixedOffset};
+use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
@@ -14,9 +14,11 @@ use uuid::{Uuid, fmt::Hyphenated};
 use crate::{
     AppState, actions,
     classify::Item,
-    db::{self, Capture, CaptureEvent, NewCapture},
+    db::{self, Answer, Capture, CaptureEvent, NewCapture},
     error::AppError,
+    events::Change,
     items::{self, Actor, ItemChange, ItemRecord, ItemState},
+    now::{self, Now},
     review::{self, ReviewBatch},
 };
 
@@ -147,6 +149,7 @@ pub async fn create_capture(
     if inserted {
         tracing::info!(%id, "capture received");
         state.wake_worker.notify_one();
+        state.notify(Change::Capture { id });
     }
     let status = if inserted { StatusCode::CREATED } else { StatusCode::OK };
     Ok((status, Json(capture)))
@@ -163,6 +166,7 @@ pub struct CaptureDetail {
     items: Vec<ItemRecord>,
     changes: Vec<ItemChange>,
     events: Vec<CaptureEvent>,
+    answers: Vec<Answer>,
 }
 
 pub async fn get_capture(
@@ -174,7 +178,8 @@ pub async fn get_capture(
     let items = items::list_for_capture(&state.pool, id).await?;
     let changes = items::list_changes_for_capture(&state.pool, id).await?;
     let events = db::list_events(&state.pool, id).await?;
-    Ok(Json(CaptureDetail { capture, items, changes, events }))
+    let answers = db::list_answers(&state.pool, id).await?;
+    Ok(Json(CaptureDetail { capture, items, changes, events, answers }))
 }
 
 /// Transcribes and classifies the capture again, replacing its previous items.
@@ -269,6 +274,49 @@ pub async fn set_question(
 ) -> Result<StatusCode, AppError> {
     actions::set_question(&state, parse_id(&capture_id)?, input.question.as_deref()).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub struct AnswerInput {
+    answer: String,
+}
+
+/// Answers the reviewer's open question on a capture; 409 if there is none.
+pub async fn answer_question(
+    State(state): State<AppState>,
+    Path(capture_id): Path<String>,
+    Json(input): Json<AnswerInput>,
+) -> Result<StatusCode, AppError> {
+    actions::answer_question(&state, parse_id(&capture_id)?, &input.answer).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// What is left to do, grouped by when.
+pub async fn now(State(state): State<AppState>) -> Result<Json<Now>, AppError> {
+    Ok(Json(now::load(&state.pool, state.config.timezone, Utc::now()).await?))
+}
+
+/// Longest range `GET /api/items` serves.
+const MAX_RANGE_DAYS: i64 = 366;
+
+#[derive(Deserialize)]
+pub struct Range {
+    from: NaiveDate,
+    to: NaiveDate,
+}
+
+/// Items with a date between `from` and `to` included (`YYYY-MM-DD`), active or done.
+pub async fn list_items(
+    State(state): State<AppState>,
+    Query(range): Query<Range>,
+) -> Result<Json<Vec<ItemRecord>>, AppError> {
+    let days = (range.to - range.from).num_days();
+    if !(0..MAX_RANGE_DAYS).contains(&days) {
+        return Err(AppError::BadRequest(format!(
+            "`to` must be on or after `from`, at most {MAX_RANGE_DAYS} days later"
+        )));
+    }
+    Ok(Json(items::list_due_between(&state.pool, range.from, range.to).await?))
 }
 
 pub async fn get_review(State(state): State<AppState>, Path(id): Path<i64>) -> Result<Json<ReviewBatch>, AppError> {

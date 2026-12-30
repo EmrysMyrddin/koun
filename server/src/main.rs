@@ -6,8 +6,10 @@ mod config;
 mod dashboard;
 mod db;
 mod error;
+mod events;
 mod items;
 mod llm;
+mod now;
 mod paperclip;
 mod review;
 mod reviewer;
@@ -24,10 +26,10 @@ use axum::{
     routing::{get, post, put},
 };
 use sqlx::SqlitePool;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, broadcast, watch};
 use tracing_subscriber::EnvFilter;
 
-use crate::{config::Config, llm::LlmClient, reviewer::Reviewer, tasks::TaskRunner};
+use crate::{config::Config, events::Change, llm::LlmClient, reviewer::Reviewer, tasks::TaskRunner};
 
 const MAX_UPLOAD_BYTES: usize = 50 * 1024 * 1024;
 
@@ -44,6 +46,10 @@ pub struct AppState {
     pub wake_reviews: Arc<Notify>,
     /// Dispatches new agent tasks.
     pub wake_tasks: Arc<Notify>,
+    /// Announces changes to the clients following `/api/events`.
+    pub changes: broadcast::Sender<Change>,
+    /// Changes when the server stops, to end the event streams that would otherwise keep it running.
+    pub shutdown: watch::Receiver<()>,
 }
 
 #[tokio::main]
@@ -60,6 +66,7 @@ async fn main() -> anyhow::Result<()> {
     let llm = LlmClient::new(config.llm.clone())?;
     let reviewer = Reviewer::new(&config.review.reviewer);
     let task_runner = TaskRunner::new(&config.tasks)?;
+    let (shutdown_tx, shutdown) = watch::channel(());
     let state = AppState {
         pool,
         config: Arc::new(config),
@@ -69,6 +76,8 @@ async fn main() -> anyhow::Result<()> {
         wake_worker: Arc::new(Notify::new()),
         wake_reviews: Arc::new(Notify::new()),
         wake_tasks: Arc::new(Notify::new()),
+        changes: broadcast::channel(events::CAPACITY).0,
+        shutdown,
     };
     tokio::spawn(worker::run(state.clone(), state.wake_worker.clone()));
     tokio::spawn(review::run(state.clone(), state.wake_reviews.clone()));
@@ -81,33 +90,47 @@ async fn main() -> anyhow::Result<()> {
         .route("/captures/{id}/retry", post(api::retry_capture))
         .route("/captures/{id}/items", post(api::create_item))
         .route("/captures/{id}/question", post(api::set_question))
+        .route("/captures/{id}/answer", post(api::answer_question))
+        .route("/items", get(api::list_items))
         .route("/items/{id}", put(api::update_item))
         .route("/items/{id}/complete", post(api::complete_item))
         .route("/items/{id}/cancel", post(api::cancel_item))
         .route("/items/{id}/reopen", post(api::reopen_item))
         .route("/reviews/run", post(api::run_review))
         .route("/reviews/{id}", get(api::get_review))
+        .route("/now", get(api::now))
+        .route("/events", get(events::stream))
         .route("/schema/item", get(api::item_schema));
 
     let protected = Router::new()
-        .route("/", get(dashboard::index))
-        .route("/captures/{id}", get(dashboard::detail))
+        .route("/", get(dashboard::home))
+        .route("/agenda", get(dashboard::agenda))
+        .route("/captures", get(dashboard::captures))
+        .route("/captures/{id}", get(dashboard::capture))
         .route("/captures/{id}/retry", post(dashboard::retry))
         .route("/captures/{id}/question/clear", post(dashboard::clear_question))
+        .route("/captures/{id}/answer", post(dashboard::answer))
         .route("/items/{id}/{action}", post(dashboard::item_action))
         .route("/reviews/run", post(dashboard::run_review))
+        .route("/connect", get(dashboard::connect))
         .nest("/api", api)
         .layer(middleware::from_fn_with_state(state.clone(), auth::require_key));
 
     let app = Router::new()
         .route("/login", get(auth::login_page).post(auth::login))
+        .route("/assets/{name}", get(dashboard::asset))
         .merge(protected)
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES))
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind(bind).await?;
     tracing::info!("listening on http://{bind}");
-    axum::serve(listener, app).with_graceful_shutdown(shutdown_signal()).await?;
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async move {
+            shutdown_signal().await;
+            let _ = shutdown_tx.send(());
+        })
+        .await?;
     Ok(())
 }
 

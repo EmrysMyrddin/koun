@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connexion · Koun</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+  <main class="login">
+    <form class="login-panel" method="post" action="/login">
+      <div class="brand"><span class="brand-mark"><svg class="icon"><use href="../assets/icons.svg#mic"/></svg></span>Koun</div>
+      <div class="card" style="display: flex; flex-direction: column; gap: 1rem; padding: 1.4rem">
+        <div class="field">
+          <label for="key">Clé d'accès</label>
+          <input class="input" id="key" type="password" name="key" autocomplete="current-password" autofocus required>
+          <span class="hint">La valeur de <code>KOUN_API_KEY</code>.</span>
+        </div>
+        <!-- After a wrong key. -->
+        <p class="form-error"><svg class="icon"><use href="../assets/icons.svg#alert"/></svg>Clé incorrecte.</p>
+        <button class="btn btn-primary" type="submit">Entrer</button>
+      </div>
+    </form>
+  </main>
+</body>
+</html>

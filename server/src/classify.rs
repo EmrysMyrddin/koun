@@ -180,6 +180,22 @@ impl Item {
         }
     }
 
+    /// When the item is due, in local time: a todo's deadline, when a reminder fires, an event's day and
+    /// start time. Notes and tasks for agents have no date.
+    pub fn due(&self) -> Option<(NaiveDate, Option<NaiveTime>)> {
+        match self {
+            Self::Todo(Todo { due: Some(due), .. }) => Some((due.date, None)),
+            Self::Reminder(r) => Some((r.at.at.date(), Some(r.at.at.time()))),
+            Self::Event(e) => Some((e.date.date, e.time.map(|time| time.0))),
+            Self::Todo(Todo { due: None, .. }) | Self::Note(_) | Self::Complex(_) => None,
+        }
+    }
+
+    /// Costly to miss: shown even when far away.
+    pub fn is_important(&self) -> bool {
+        matches!(self, Self::Reminder(Reminder { insistence: Insistence::Important, .. }))
+    }
+
     /// Checks the model cannot be trusted with: a weekday that does not match the date means it picked
     /// the wrong calendar row, a weekday said alone has only one right date, and a date in the past
     /// usually means a misheard or miscomputed date.

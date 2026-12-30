@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO capture_answers (capture_id, at, question, answer) VALUES (?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "75f6d05c73fa9c5f828b0471dd89381a7d067e414f2b18099652ae154b40bd4f"
+}

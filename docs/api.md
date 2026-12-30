@@ -20,7 +20,7 @@ Once the user changed an item, changes by agents are refused with `409`.
 | 401 | Missing or wrong key |
 | 403 | The agent key on a dashboard page |
 | 404 | Unknown capture or item |
-| 409 | Conflict: an item the user changed, touched by an agent |
+| 409 | Conflict: an item the user changed, touched by an agent; an answer to a capture without an open question |
 | 413 | Upload too large (> 50 MB) |
 | 422 | JSON body that does not match the expected shape (message says where) |
 
@@ -34,13 +34,17 @@ Once the user changed an item, changes by agents are refused with `409`.
 | `GET /api/captures/{id}/audio` | | the audio file; supports HTTP range requests |
 | `POST /api/captures/{id}/retry` | | `202`: transcribe and classify again from scratch |
 | `POST /api/captures/{id}/question` | `{"question": null}` | `204`: clears the question |
+| `POST /api/captures/{id}/answer` | `{"answer": "le 8"}` | `204`: answers the open question, see below |
 | `POST /api/captures/{id}/items` | `{"item": Item, "reason": "…"}` | `201`, `{"id": 42}` |
 | `PUT /api/items/{id}` | `{"item": Item, "reason": "…"}` | `ItemRecord` |
+| `GET /api/items?from=2026-12-28&to=2027-02-07` | | `[ItemRecord]` dated in the range, see below |
 | `POST /api/items/{id}/complete` | `{"reason": null}` | `ItemRecord` |
 | `POST /api/items/{id}/cancel` | `{"reason": null}` | `ItemRecord` |
 | `POST /api/items/{id}/reopen` | `{"reason": null}` | `ItemRecord` |
 | `POST /api/reviews/run` | | `202`: review pending captures now instead of waiting |
 | `GET /api/reviews/{id}` | | `ReviewBatch`: a review with its captures and their items |
+| `GET /api/now` | | `Now`: what is left to do, see below |
+| `GET /api/events` | | live updates (server-sent events), see below |
 | `GET /api/schema/item` | | JSON schema of `Item` |
 
 `reason` is optional and may be `null`; the item endpoints still need a JSON body (`{}` is fine).
@@ -96,8 +100,9 @@ curl -H "Authorization: Bearer $KEY" \
 
 ## CaptureDetail
 
-A `Capture` with three more fields: `items` (`[ItemRecord]`), `changes` (history of the items) and
-`events` (history of the capture).
+A `Capture` with four more fields: `items` (`[ItemRecord]`), `changes` (history of the items),
+`events` (history of the capture) and `answers` (the user's answers to the reviewer, oldest first:
+`{"at": …, "question": "Le 1er ou le 8 ?", "answer": "le 8"}`).
 
 ```json
 {
@@ -120,6 +125,8 @@ A `Capture` with three more fields: `items` (`[ItemRecord]`), `changes` (history
       "state": "active",
       "user_locked": false,
       "task_ref": null,
+      "due_date": "2027-01-01",
+      "due_time": "13:30",
       "created_at": "2026-12-28T18:00:22.073416498Z",
       "updated_at": "2026-12-28T18:00:22.073416498Z"
     }
@@ -144,6 +151,9 @@ A `Capture` with three more fields: `items` (`[ItemRecord]`), `changes` (history
 - `ItemRecord.state`: `active`, `done`, `cancelled`.
 - `ItemRecord.user_locked`: the user changed it; show a 🔒.
 - `ItemRecord.task_ref`: for agent tasks, the reference of the task given to the agent (e.g. `KOU-2`).
+- `ItemRecord.due_date` and `due_time`: when the item is due, in local time, read from the item: a todo's
+  `due` (no time), a reminder's `at`, an event's `date` and `time`. `null` for notes, agent tasks and
+  todos without a deadline. Use these rather than parsing the item.
 - `changes[].actor` → label: `classifier` "Tri rapide", `reviewer` "Relecteur", `agent` "Agent",
   `user` "Vous". `action`: `created`, `updated`, `completed`, `cancelled`, `reopened`.
 - `events[].kind`: `received`, `transcribed`, `classified`, `action`, `error` (show errors in red).
@@ -169,6 +179,70 @@ Dates are **local time of the user, without offset**, written with their French 
 
 Parse them by dropping the first word; the weekday is redundant (it exists to catch model mistakes).
 
+## Answering a question: `POST /api/captures/{id}/answer`
+
+Closes the reviewer's open question (`409` if there is none, `400` if the answer is empty), keeps the
+exchange in `answers`, and puts the capture back in the reviewer's queue. The reviewer rereads it with the
+answer at its next pass, or right away after `POST /api/reviews/run`.
+
+## What is left to do: `GET /api/now`
+
+Days follow the server's time zone (`KOUN_TIMEZONE`). Each list holds `ItemRecord`s, by date then time
+(items without a time first), except where noted.
+
+```json
+{
+  "date": "2026-12-29",
+  "time": "10:30",
+  "questions": [{ "capture_id": "58925cdd-…", "recorded_at": "2026-12-29T09:52:00+01:00", "question": "…" }],
+  "overdue": [],
+  "today": [],
+  "upcoming": [],
+  "upcoming_until": "2027-01-05",
+  "important_later": [],
+  "later_count": 5,
+  "undated": [],
+  "agents": [],
+  "done_today": [{ "…": "an ItemRecord", "completed_by": "user", "completed_at": "2026-12-29T09:40:00Z" }]
+}
+```
+
+| Field | Content |
+|---|---|
+| `questions` | open questions of the reviewer, oldest first |
+| `overdue` | todos and reminders due before today, still active. Past events are over, not late: they are left out |
+| `today` | due today, past times included |
+| `upcoming` | from tomorrow to `upcoming_until` (7 days) |
+| `important_later` | important reminders after `upcoming_until`, however far |
+| `later_count` | how many other items come after `upcoming_until` (`GET /api/items` lists them) |
+| `undated` | todos without a deadline, oldest first |
+| `agents` | active tasks for agents, oldest first |
+| `done_today` | done since midnight, most recent first, with who completed them |
+
+## Agenda: `GET /api/items?from=…&to=…`
+
+Items dated between `from` and `to` included (`YYYY-MM-DD`, at most 366 days), active or done but not
+cancelled, by date then time (items without a time first).
+
+## Live updates: `GET /api/events`
+
+A `text/event-stream` (server-sent events) that announces every change, so clients reload what they show
+instead of polling. Each event says what changed, not how:
+
+| Event | Data | Sent when |
+|---|---|---|
+| `capture` | `{"type": "capture", "id": "58925cdd-…"}` | its status, transcript, question, answers or journal changed |
+| `item` | `{"type": "item", "id": 72, "capture_id": "58925cdd-…"}` | an item was created or changed (`capture_id` may be `null`) |
+| `review` | `{"type": "review", "id": 6}` | a review batch started or ended |
+| `resync` | `{}` | the client was too slow and missed events: reload everything |
+
+A comment line is sent regularly to keep the connection open through proxies. The stream ends when the
+server stops; reconnect (browsers' `EventSource` does it on its own).
+
+```sh
+curl -N -H "Authorization: Bearer $KEY" "$URL/api/events"
+```
+
 ## Agents
 
 An agent that received a task (see [architecture](architecture.md#agent-tasks)) reports back with the
@@ -186,5 +260,9 @@ formats.
 
 ## Dashboard
 
-Not an API, but on the same server: `/` lists the captures, `/captures/{id}` shows one. Log in at
-`/login` with `KOUN_API_KEY`.
+Not an API, but on the same server: `/` (Maintenant), `/agenda`, `/captures` and `/captures/{id}`. Log
+in at `/login` with `KOUN_API_KEY`; the login cookie also opens `/api/events`, for the live updates.
+
+`/connect` shows a QR code that configures the iPhone app: `koun://setup?url=<server>&key=<KOUN_API_KEY>`.
+The server URL is the address the page was opened with (`Host`, or `X-Forwarded-Host` and
+`X-Forwarded-Proto` behind a reverse proxy), so open the dashboard with the address the phone will use.

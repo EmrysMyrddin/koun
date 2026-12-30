@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT actor AS \"actor: Actor\", at AS \"at: DateTime<Utc>\"\n               FROM item_changes WHERE item_id = ? AND action = 'completed' ORDER BY id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "actor: Actor",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "item_changes",
+            "name": "actor"
+          }
+        }
+      },
+      {
+        "name": "at: DateTime<Utc>",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "item_changes",
+            "name": "at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "1b3d3fdcf4390d08826ac6682f618a0cf4651259c1a9c0b29b1784e96fd70c26"
+}

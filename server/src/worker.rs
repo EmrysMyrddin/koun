@@ -8,6 +8,7 @@ use crate::{
     AppState, actions,
     classify::{self, Classification, Item},
     db::{self, Capture, CaptureStatus, EventKind},
+    events::Change,
 };
 
 /// Processes captures one at a time, oldest first. `wake` is notified when new work arrives;
@@ -47,6 +48,7 @@ async fn process(state: &AppState, capture: Capture) {
             tracing::error!(%id, %db_error, "could not mark capture as failed");
             tokio::time::sleep(Duration::from_secs(10)).await;
         }
+        state.notify(Change::Capture { id });
     }
 }
 
@@ -55,18 +57,22 @@ async fn try_process(state: &AppState, capture: &Capture) -> anyhow::Result<()> 
     let pool = &state.pool;
 
     db::set_status(pool, id, CaptureStatus::Transcribing).await?;
+    state.notify(Change::Capture { id });
     let audio = state.config.audio_dir().join(&capture.audio_file);
     let transcript = state.llm.transcribe(&audio, &capture.audio_mime).await?;
     db::set_transcript(pool, id, &transcript).await?;
     db::add_event(pool, id, EventKind::Transcribed, "Transcription terminée", None).await?;
+    state.notify(Change::Capture { id });
 
     if transcript.is_empty() {
         db::add_event(pool, id, EventKind::Classified, "Aucune parole détectée", None).await?;
         db::set_status(pool, id, CaptureStatus::NeedsReview).await?;
+        state.notify(Change::Capture { id });
         return Ok(());
     }
 
     db::set_status(pool, id, CaptureStatus::Classifying).await?;
+    state.notify(Change::Capture { id });
     let now = capture.recorded_at.with_timezone(&state.config.timezone);
     let prompt = classify::user_prompt(&transcript, now);
     let answer = state

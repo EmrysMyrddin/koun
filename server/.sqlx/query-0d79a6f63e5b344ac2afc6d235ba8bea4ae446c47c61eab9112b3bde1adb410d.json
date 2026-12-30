@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO reviews (created_at, status, reviewer) VALUES ('2026-12-29', 'done', 'x')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "0d79a6f63e5b344ac2afc6d235ba8bea4ae446c47c61eab9112b3bde1adb410d"
+}

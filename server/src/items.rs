@@ -1,7 +1,7 @@
 //! Items (todos, reminders, events, notes, tasks for the agents) and their history.
 //! Every change goes through this module so it is recorded with who made it and why.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use sqlx::{SqliteConnection, SqliteExecutor, types::Json};
 use uuid::fmt::Hyphenated;
@@ -64,6 +64,9 @@ pub struct ItemRecord {
     pub vault_path: Option<String>,
     /// Reference of the task given to the task runner (e.g. a Paperclip issue), for agent tasks.
     pub task_ref: Option<String>,
+    /// Local day and time ("13:30") the item is due, from [`Item::due`].
+    pub due_date: Option<NaiveDate>,
+    pub due_time: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -100,6 +103,7 @@ pub async fn find(executor: impl SqliteExecutor<'_>, id: i64) -> sqlx::Result<Op
                   state AS "state: ItemState",
                   user_locked AS "user_locked: bool",
                   vault_path, task_ref,
+                  due_date AS "due_date: NaiveDate", due_time,
                   created_at AS "created_at: DateTime<Utc>",
                   updated_at AS "updated_at: DateTime<Utc>"
            FROM items WHERE id = ?"#,
@@ -120,6 +124,7 @@ pub async fn list_for_capture(executor: impl SqliteExecutor<'_>, capture_id: Hyp
                   state AS "state: ItemState",
                   user_locked AS "user_locked: bool",
                   vault_path, task_ref,
+                  due_date AS "due_date: NaiveDate", due_time,
                   created_at AS "created_at: DateTime<Utc>",
                   updated_at AS "updated_at: DateTime<Utc>"
            FROM items WHERE capture_id = ? ORDER BY id"#,
@@ -148,6 +153,14 @@ pub async fn list_changes_for_capture(
     )
     .fetch_all(executor)
     .await
+}
+
+/// `due_date` and `due_time` as stored: "2027-01-01" and "13:30".
+fn due_columns(item: &Item) -> (Option<String>, Option<String>) {
+    let due = item.due();
+    let date = due.map(|(date, _)| date.format("%Y-%m-%d").to_string());
+    let time = due.and_then(|(_, time)| time).map(|time| time.format("%H:%M").to_string());
+    (date, time)
 }
 
 async fn record(
@@ -186,15 +199,18 @@ pub async fn create(
     let doubt = item.doubt();
     let json = Json(item);
     let user_locked = actor == Actor::User;
+    let (due_date, due_time) = due_columns(item);
     let id = sqlx::query!(
-        "INSERT INTO items (capture_id, kind, item, doubt, state, user_locked, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO items (capture_id, kind, item, doubt, state, user_locked, due_date, due_time, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         capture_id,
         kind,
         json,
         doubt,
         ItemState::Active,
         user_locked,
+        due_date,
+        due_time,
         now,
         now,
     )
@@ -228,12 +244,16 @@ pub async fn update(
     let doubt = item.doubt();
     let json = Json(item);
     let user_locked = actor == Actor::User;
+    let (due_date, due_time) = due_columns(item);
     sqlx::query!(
-        "UPDATE items SET kind = ?, item = ?, doubt = ?, updated_at = ?, user_locked = user_locked OR ?
+        "UPDATE items SET kind = ?, item = ?, doubt = ?, due_date = ?, due_time = ?, updated_at = ?,
+                          user_locked = user_locked OR ?
          WHERE id = ?",
         kind,
         json,
         doubt,
+        due_date,
+        due_time,
         now,
         user_locked,
         id,
@@ -294,6 +314,7 @@ pub async fn list_undispatched_tasks(executor: impl SqliteExecutor<'_>) -> sqlx:
                   state AS "state: ItemState",
                   user_locked AS "user_locked: bool",
                   vault_path, task_ref,
+                  due_date AS "due_date: NaiveDate", due_time,
                   created_at AS "created_at: DateTime<Utc>",
                   updated_at AS "updated_at: DateTime<Utc>"
            FROM items WHERE kind = ? AND state = ? AND task_ref IS NULL ORDER BY id"#,
@@ -309,4 +330,127 @@ pub async fn set_task_ref(executor: impl SqliteExecutor<'_>, id: i64, task_ref: 
         .execute(executor)
         .await?;
     Ok(())
+}
+
+/// The items of several captures, by id.
+pub async fn list_for_captures(executor: impl SqliteExecutor<'_>, capture_ids: &[Hyphenated]) -> sqlx::Result<Vec<ItemRecord>> {
+    let ids = crate::db::json_ids(capture_ids);
+    sqlx::query_as!(
+        ItemRecord,
+        r#"SELECT id AS "id!",
+                  capture_id AS "capture_id: Hyphenated",
+                  kind AS "kind: ItemKind",
+                  item AS "item: Json<Item>",
+                  doubt,
+                  state AS "state: ItemState",
+                  user_locked AS "user_locked: bool",
+                  vault_path, task_ref,
+                  due_date AS "due_date: NaiveDate", due_time,
+                  created_at AS "created_at: DateTime<Utc>",
+                  updated_at AS "updated_at: DateTime<Utc>"
+           FROM items WHERE capture_id IN (SELECT value FROM json_each(?)) ORDER BY id"#,
+        ids
+    )
+    .fetch_all(executor)
+    .await
+}
+
+/// What is still to do: active todos, reminders and agent tasks, and active events from `today` on
+/// (past events are over, not late). By date, undated last.
+pub async fn list_open(executor: impl SqliteExecutor<'_>, today: NaiveDate) -> sqlx::Result<Vec<ItemRecord>> {
+    sqlx::query_as!(
+        ItemRecord,
+        r#"SELECT id AS "id!",
+                  capture_id AS "capture_id: Hyphenated",
+                  kind AS "kind: ItemKind",
+                  item AS "item: Json<Item>",
+                  doubt,
+                  state AS "state: ItemState",
+                  user_locked AS "user_locked: bool",
+                  vault_path, task_ref,
+                  due_date AS "due_date: NaiveDate", due_time,
+                  created_at AS "created_at: DateTime<Utc>",
+                  updated_at AS "updated_at: DateTime<Utc>"
+           FROM items
+           WHERE state = 'active' AND kind != 'note' AND (kind != 'event' OR due_date >= ?)
+           ORDER BY due_date IS NULL, due_date, due_time, id"#,
+        today,
+    )
+    .fetch_all(executor)
+    .await
+}
+
+/// Items with a date between `from` and `to` included, active or done, by date then time (no time first).
+pub async fn list_due_between(
+    executor: impl SqliteExecutor<'_>,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> sqlx::Result<Vec<ItemRecord>> {
+    sqlx::query_as!(
+        ItemRecord,
+        r#"SELECT id AS "id!",
+                  capture_id AS "capture_id: Hyphenated",
+                  kind AS "kind: ItemKind",
+                  item AS "item: Json<Item>",
+                  doubt,
+                  state AS "state: ItemState",
+                  user_locked AS "user_locked: bool",
+                  vault_path, task_ref,
+                  due_date AS "due_date: NaiveDate", due_time,
+                  created_at AS "created_at: DateTime<Utc>",
+                  updated_at AS "updated_at: DateTime<Utc>"
+           FROM items
+           WHERE state != 'cancelled' AND due_date BETWEEN ? AND ?
+           ORDER BY due_date, due_time, id"#,
+        from,
+        to,
+    )
+    .fetch_all(executor)
+    .await
+}
+
+/// Who completed an item, and when.
+#[derive(Debug, Serialize)]
+pub struct Completion {
+    #[serde(flatten)]
+    pub record: ItemRecord,
+    pub completed_by: Actor,
+    pub completed_at: DateTime<Utc>,
+}
+
+/// Items done since `since`, most recent first.
+pub async fn list_completed_since(executor: &mut SqliteConnection, since: DateTime<Utc>) -> sqlx::Result<Vec<Completion>> {
+    let records = sqlx::query_as!(
+        ItemRecord,
+        r#"SELECT id AS "id!",
+                  capture_id AS "capture_id: Hyphenated",
+                  kind AS "kind: ItemKind",
+                  item AS "item: Json<Item>",
+                  doubt,
+                  state AS "state: ItemState",
+                  user_locked AS "user_locked: bool",
+                  vault_path, task_ref,
+                  due_date AS "due_date: NaiveDate", due_time,
+                  created_at AS "created_at: DateTime<Utc>",
+                  updated_at AS "updated_at: DateTime<Utc>"
+           FROM items
+           WHERE state = 'done' AND datetime(updated_at) >= datetime(?)
+           ORDER BY datetime(updated_at) DESC, id DESC"#,
+        since,
+    )
+    .fetch_all(&mut *executor)
+    .await?;
+    let mut completions = Vec::with_capacity(records.len());
+    for record in records {
+        let last = sqlx::query!(
+            r#"SELECT actor AS "actor: Actor", at AS "at: DateTime<Utc>"
+               FROM item_changes WHERE item_id = ? AND action = 'completed' ORDER BY id DESC LIMIT 1"#,
+            record.id
+        )
+        .fetch_optional(&mut *executor)
+        .await?;
+        let (completed_by, completed_at) = last.map_or((Actor::User, record.updated_at), |last| (last.actor, last.at));
+        completions.push(Completion { record, completed_by, completed_at });
+    }
+    Ok(completions)
 }

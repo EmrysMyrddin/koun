@@ -106,6 +106,7 @@ For each capture of the batch, in the order given, write one entry, even when no
 4. Requests the fast model cannot handle (research, writing an email or a message, changing a document or a list, contacting someone, anything with several steps) become an "add" of a "complex" item. An agent will do it without hearing the audio and without seeing the other messages, so "instructions" must be complete and self-contained, in French, with every useful detail of the message: who, what, what is already done, constraints, deadline. One complex item per task.
 5. When part of a message can be understood in two meaningfully different ways (who is concerned or invited, which day, what to say), do not pick one silently: ask the user a "question" that names both readings. If it concerns a task for an agent, still create it, and write the ambiguity into its instructions so that the agent follows the most likely reading, says which one it chose, and mentions the other.
 6. Never change items marked user_locked, done or cancelled.
+   When the user answered a question ("Sa réponse"), the answer settles it: apply it to the items, drop the doubts it settles, and do not ask it again.
 7. Do not touch what is right: never "replace" an item with an identical copy. No change at all is a perfectly good answer.
 
 Item format: dates are written in French with their weekday, like "vendredi 2027-01-01", and with a time like "vendredi 2027-01-01 13:30". Copy them from the calendar; the weekday must match the date. A weekday said alone ("vendredi") is the next such day after the day of the recording. Reminders without a time: matin 09:00, midi 12:00, après-midi 14:00, soir 19:00, and 09:00 when no moment was said. "excerpt" copies the words of the transcript the item comes from.
@@ -146,6 +147,9 @@ pub fn user_prompt(batch: &ReviewBatch, tz: Tz) -> String {
         );
         if let Some(question) = &capture.question {
             let _ = writeln!(out, "Question déjà posée à l'utilisateur : {question}");
+        }
+        for answer in &entry.answers {
+            let _ = writeln!(out, "Question posée à l'utilisateur : {}\nSa réponse : {}", answer.question, answer.answer);
         }
         out.push_str("Éléments :\n");
         if entry.items.is_empty() {

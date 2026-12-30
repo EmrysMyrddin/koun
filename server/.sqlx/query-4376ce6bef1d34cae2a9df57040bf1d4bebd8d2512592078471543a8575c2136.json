@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\",\n                  capture_id AS \"capture_id: Hyphenated\",\n                  kind AS \"kind: ItemKind\",\n                  item AS \"item: Json<Item>\",\n                  doubt,\n                  state AS \"state: ItemState\",\n                  user_locked AS \"user_locked: bool\",\n                  vault_path, task_ref,\n                  created_at AS \"created_at: DateTime<Utc>\",\n                  updated_at AS \"updated_at: DateTime<Utc>\"\n           FROM items WHERE id = ?",
+  "query": "SELECT id AS \"id!\",\n                  capture_id AS \"capture_id: Hyphenated\",\n                  kind AS \"kind: ItemKind\",\n                  item AS \"item: Json<Item>\",\n                  doubt,\n                  state AS \"state: ItemState\",\n                  user_locked AS \"user_locked: bool\",\n                  vault_path, task_ref,\n                  due_date AS \"due_date: NaiveDate\", due_time,\n                  created_at AS \"created_at: DateTime<Utc>\",\n                  updated_at AS \"updated_at: DateTime<Utc>\"\n           FROM items\n           WHERE state != 'cancelled' AND due_date BETWEEN ? AND ?\n           ORDER BY due_date, due_time, id",
   "describe": {
     "columns": [
       {
@@ -103,8 +103,30 @@
         }
       },
       {
-        "name": "created_at: DateTime<Utc>",
+        "name": "due_date: NaiveDate",
         "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "items",
+            "name": "due_date"
+          }
+        }
+      },
+      {
+        "name": "due_time",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "items",
+            "name": "due_time"
+          }
+        }
+      },
+      {
+        "name": "created_at: DateTime<Utc>",
+        "ordinal": 11,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -115,7 +137,7 @@
       },
       {
         "name": "updated_at: DateTime<Utc>",
-        "ordinal": 10,
+        "ordinal": 12,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -126,7 +148,7 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       false,
@@ -138,9 +160,11 @@
       false,
       true,
       true,
+      true,
+      true,
       false,
       false
     ]
   },
-  "hash": "2857bb18f38785d68fe9f23e2cfb106611be868a692edc865a17401118ad4fc6"
+  "hash": "4376ce6bef1d34cae2a9df57040bf1d4bebd8d2512592078471543a8575c2136"
 }

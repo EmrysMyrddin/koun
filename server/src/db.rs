@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 
 use chrono::{DateTime, FixedOffset, Utc};
 use serde::Serialize;
@@ -19,6 +19,22 @@ pub async fn connect(data_dir: &Path) -> anyhow::Result<SqlitePool> {
     let pool = SqlitePoolOptions::new().connect_with(options).await?;
     sqlx::migrate!().run(&pool).await?;
     Ok(pool)
+}
+
+/// An empty in-memory database with every migration applied. One connection, kept open: each
+/// connection to `:memory:` is a separate database.
+#[cfg(test)]
+pub async fn test_pool() -> SqlitePool {
+    let options = SqliteConnectOptions::new().in_memory(true).foreign_keys(true);
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .idle_timeout(None)
+        .max_lifetime(None)
+        .connect_with(options)
+        .await
+        .unwrap();
+    sqlx::migrate!().run(&pool).await.unwrap();
+    pool
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
@@ -255,6 +271,89 @@ pub async fn set_question(executor: impl SqliteExecutor<'_>, id: Hyphenated, que
         .execute(executor)
         .await?;
     Ok(result.rows_affected() == 1)
+}
+
+/// A list of ids as a JSON array, for `IN (SELECT value FROM json_each(?))`.
+pub fn json_ids(ids: &[Hyphenated]) -> String {
+    serde_json::to_string(&ids.iter().map(ToString::to_string).collect::<Vec<_>>()).unwrap_or_default()
+}
+
+/// When each of these captures was recorded.
+pub async fn recorded_times(
+    executor: impl SqliteExecutor<'_>,
+    ids: &[Hyphenated],
+) -> sqlx::Result<HashMap<Hyphenated, DateTime<FixedOffset>>> {
+    let ids = json_ids(ids);
+    let rows = sqlx::query!(
+        r#"SELECT id AS "id: Hyphenated", recorded_at AS "recorded_at: DateTime<FixedOffset>"
+           FROM captures WHERE id IN (SELECT value FROM json_each(?))"#,
+        ids
+    )
+    .fetch_all(executor)
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.id, row.recorded_at)).collect())
+}
+
+/// Captures with an open question, oldest first.
+pub async fn list_with_question(executor: impl SqliteExecutor<'_>) -> sqlx::Result<Vec<Capture>> {
+    sqlx::query_as!(
+        Capture,
+        r#"SELECT id AS "id: Hyphenated",
+                  recorded_at AS "recorded_at: DateTime<FixedOffset>",
+                  received_at AS "received_at: DateTime<Utc>",
+                  audio_file, audio_mime,
+                  status AS "status: CaptureStatus",
+                  transcript, error, review_id, question
+           FROM captures WHERE question IS NOT NULL ORDER BY datetime(recorded_at)"#
+    )
+    .fetch_all(executor)
+    .await
+}
+
+/// The user's answer to one of the reviewer's questions.
+#[derive(Debug, Serialize)]
+pub struct Answer {
+    pub at: DateTime<Utc>,
+    pub question: String,
+    pub answer: String,
+}
+
+pub async fn list_answers(executor: impl SqliteExecutor<'_>, capture_id: Hyphenated) -> sqlx::Result<Vec<Answer>> {
+    sqlx::query_as!(
+        Answer,
+        r#"SELECT at AS "at: DateTime<Utc>", question, answer
+           FROM capture_answers WHERE capture_id = ? ORDER BY id"#,
+        capture_id
+    )
+    .fetch_all(executor)
+    .await
+}
+
+pub async fn add_answer(
+    executor: impl SqliteExecutor<'_>,
+    capture_id: Hyphenated,
+    question: &str,
+    answer: &str,
+) -> sqlx::Result<()> {
+    let now = Utc::now();
+    sqlx::query!(
+        "INSERT INTO capture_answers (capture_id, at, question, answer) VALUES (?, ?, ?, ?)",
+        capture_id,
+        now,
+        question,
+        answer
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// Puts a reviewed capture back in the reviewer's queue: the next batch takes it again.
+pub async fn send_back_to_review(executor: impl SqliteExecutor<'_>, id: Hyphenated) -> sqlx::Result<()> {
+    sqlx::query!("UPDATE captures SET review_id = NULL WHERE id = ?", id)
+        .execute(executor)
+        .await?;
+    Ok(())
 }
 
 /// Recomputes whether a processed capture needs the user: an open question, an active item with a

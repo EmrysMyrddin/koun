@@ -6,10 +6,10 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
-use maud::{Html, html};
+use maud::Html;
 use serde::Deserialize;
 
-use crate::{AppState, dashboard::page, items::Actor};
+use crate::{AppState, dashboard::login_panel, items::Actor};
 
 const COOKIE_NAME: &str = "koun_key";
 
@@ -48,20 +48,7 @@ pub async fn require_key(State(state): State<AppState>, jar: CookieJar, mut requ
 }
 
 pub async fn login_page() -> Html {
-    login_form(false)
-}
-
-fn login_form(failed: bool) -> Html {
-    page(
-        "Connexion",
-        html! {
-            form method="post" action="/login" class="login" {
-                @if failed { p class="error" { "Clé incorrecte." } }
-                input type="password" name="key" placeholder="Clé d'accès" autofocus required;
-                button type="submit" { "Entrer" }
-            }
-        },
-    )
+    login_panel(false)
 }
 
 #[derive(Deserialize)]
@@ -71,7 +58,7 @@ pub struct LoginForm {
 
 pub async fn login(State(state): State<AppState>, jar: CookieJar, Form(form): Form<LoginForm>) -> Response {
     if !key_matches(&state, &form.key) {
-        return (StatusCode::UNAUTHORIZED, login_form(true)).into_response();
+        return (StatusCode::UNAUTHORIZED, login_panel(true)).into_response();
     }
     let cookie = Cookie::build((COOKIE_NAME, form.key))
         .path("/")

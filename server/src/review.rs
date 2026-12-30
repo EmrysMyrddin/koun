@@ -14,8 +14,9 @@ use uuid::fmt::Hyphenated;
 use crate::{
     AppState, actions,
     classify::Item,
-    db::{self, Capture, EventKind},
+    db::{self, Answer, Capture, EventKind},
     error::AppError,
+    events,
     items::{self, Actor, ItemRecord, ItemState},
     reviewer::{Change, ReviewAnswer},
 };
@@ -51,6 +52,8 @@ pub struct ReviewCapture {
     #[serde(flatten)]
     pub capture: Capture,
     pub items: Vec<ItemRecord>,
+    /// The user's answers to earlier questions on this capture.
+    pub answers: Vec<Answer>,
 }
 
 #[derive(Serialize)]
@@ -76,12 +79,21 @@ pub async fn find(executor: impl sqlx::SqliteExecutor<'_>, id: i64) -> sqlx::Res
     .await
 }
 
+/// Whether a batch is being reviewed right now.
+pub async fn is_running(executor: impl sqlx::SqliteExecutor<'_>) -> sqlx::Result<bool> {
+    let running = sqlx::query_scalar!(r#"SELECT COUNT(*) AS "count!: i64" FROM reviews WHERE status = ?"#, ReviewStatus::Submitted)
+        .fetch_one(executor)
+        .await?;
+    Ok(running > 0)
+}
+
 pub async fn load_batch(state: &AppState, id: i64) -> Result<ReviewBatch, AppError> {
     let review = find(&state.pool, id).await?.ok_or(AppError::NotFound)?;
     let mut captures = Vec::new();
     for capture in db::list_review_captures(&state.pool, id).await? {
         let items = items::list_for_capture(&state.pool, capture.id).await?;
-        captures.push(ReviewCapture { capture, items });
+        let answers = db::list_answers(&state.pool, capture.id).await?;
+        captures.push(ReviewCapture { capture, items, answers });
     }
     Ok(ReviewBatch { review, captures })
 }
@@ -161,6 +173,10 @@ async fn create_batch(state: &AppState) -> anyhow::Result<Option<i64>> {
             .await?;
     }
     tx.commit().await?;
+    state.notify(events::Change::Review { id });
+    for capture in &captures {
+        state.notify(events::Change::Capture { id: capture.id });
+    }
     Ok(Some(id))
 }
 
@@ -186,6 +202,7 @@ async fn review_pending(state: &AppState) -> anyhow::Result<Option<i64>> {
             let message = format!("{error:#}");
             let mut conn = state.pool.acquire().await?;
             fail(&mut conn, id, &message).await?;
+            state.notify(events::Change::Review { id });
             Err(error).context(format!("review {id}"))
         }
     }
@@ -292,11 +309,16 @@ async fn complete(state: &AppState, id: i64, summary: &str) -> Result<(), AppErr
     )
     .execute(&mut *tx)
     .await?;
-    for capture in db::list_review_captures(&mut *tx, id).await? {
+    let captures = db::list_review_captures(&mut *tx, id).await?;
+    for capture in &captures {
         db::add_event(&mut *tx, capture.id, EventKind::Action, &format!("Relecture terminée : {summary}"), None).await?;
         db::refresh_status(&mut tx, capture.id).await?;
     }
     tx.commit().await?;
+    state.notify(events::Change::Review { id });
+    for capture in captures {
+        state.notify(events::Change::Capture { id: capture.id });
+    }
     Ok(())
 }
 

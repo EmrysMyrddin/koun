@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Capture du 29/12 à 09:52 · Koun</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="index.html"><span class="brand-mark"><svg class="icon"><use href="../assets/icons.svg#mic"/></svg></span>Koun</a>
+      <nav>
+        <a class="nav-link" href="index.html"><svg class="icon"><use href="../assets/icons.svg#sun"/></svg><span class="label">Maintenant</span></a>
+        <a class="nav-link" href="agenda.html"><svg class="icon"><use href="../assets/icons.svg#event"/></svg><span class="label">Agenda</span></a>
+        <a class="nav-link" href="captures.html" aria-current="page"><svg class="icon"><use href="../assets/icons.svg#inbox"/></svg><span class="label">Captures</span></a>
+        <a class="nav-link" href="connect.html"><svg class="icon"><use href="../assets/icons.svg#smartphone"/></svg><span class="label">Connecter l'iPhone</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <a class="back" href="captures.html"><svg class="icon"><use href="../assets/icons.svg#back"/></svg>Captures</a>
+
+    <div class="detail-head">
+      <h1>Mardi 29 décembre, 09:52</h1>
+      <div class="detail-meta">
+        <span class="pill review">À vérifier</span>
+        <span class="fact"><svg class="icon"><use href="../assets/icons.svg#clock"/></svg>Reçu à 09:53</span>
+        <span class="fact"><svg class="icon"><use href="../assets/icons.svg#sparkles"/></svg>Relu à 10:21</span>
+      </div>
+    </div>
+
+    <!-- The reviewer's question: first thing on the page. -->
+    <section class="callout">
+      <div class="callout-title"><svg class="icon"><use href="../assets/icons.svg#question"/></svg>Le relecteur vous demande</div>
+      <p class="callout-body">Le rendez-vous chez le Dr Martin, c'est vendredi 1er janvier (férié) ou vendredi 8 ?</p>
+      <!-- The answer goes to the reviewer, which rereads the message right away. -->
+      <form class="answer" method="post" action="/captures/58925cdd-1c5e-4a22-98b5-785da604a823/answer">
+        <textarea class="input" name="answer" rows="2" placeholder="Votre réponse… (par exemple « le 8 »)" required></textarea>
+        <div class="answer-actions">
+          <!-- Records in the browser, then transcribes into the field above. Needs HTTPS. -->
+          <button class="btn" type="button" title="Répondre à voix haute"><svg class="icon"><use href="../assets/icons.svg#mic"/></svg>Dicter</button>
+          <button class="btn btn-primary" type="submit"><svg class="icon"><use href="../assets/icons.svg#send"/></svg>Répondre</button>
+          <button class="btn-link" type="submit" formaction="/captures/58925cdd-1c5e-4a22-98b5-785da604a823/question/clear" formnovalidate>Ignorer la question</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Once answered: until the reviewer's next pass. -->
+    <section class="callout info">
+      <div class="callout-title"><svg class="icon"><use href="../assets/icons.svg#check"/></svg>Réponse enregistrée</div>
+      <div class="exchange">
+        <p class="q">Le rendez-vous chez le Dr Martin, c'est vendredi 1er janvier (férié) ou vendredi 8 ?</p>
+        <p class="a">Le 8, le cabinet est fermé le 1er.</p>
+      </div>
+      <div class="callout-actions" style="margin-top: .9rem">
+        <span class="hint">Le relecteur en tiendra compte à son prochain passage (toutes les 30 minutes).</span>
+        <form class="inline" method="post" action="/reviews/run" style="margin-left: auto">
+          <button class="btn btn-sm" type="submit"><svg class="icon"><use href="../assets/icons.svg#sparkles"/></svg>Relire maintenant</button>
+        </form>
+      </div>
+    </section>
+
+    <h2 class="section-title">Message</h2>
+    <div class="card">
+      <div class="player">
+        <audio controls preload="metadata" src="/api/captures/58925cdd-1c5e-4a22-98b5-785da604a823/audio"></audio>
+      </div>
+      <p class="transcript" style="margin-top: .9rem">Rappelle-moi d'appeler la mairie demain à 10 h pour le passeport. Et vendredi j'ai rendez-vous chez le docteur Martin à 13 h 30, préviens-moi une heure avant. Ah, et il faudrait écrire à Claire pour lui demander les photos du week-end. Les papiers du passeport, c'est fait, je les ai mis dans la pochette bleue.</p>
+      <div class="review-note">
+        <svg class="icon"><use href="../assets/icons.svg#sparkles"/></svg>
+        <div>
+          <span class="who">Relecture du lot #6</span>
+          Ajout d'un rappel une heure avant le rendez-vous et d'une tâche pour écrire à Claire. La date du rendez-vous est ambiguë : question posée.
+        </div>
+      </div>
+    </div>
+
+    <h2 class="section-title">Ce que Koun en a fait <span class="count">5</span></h2>
+    <div class="items">
+
+      <!-- Reminder, active -->
+      <article class="item kind-reminder">
+        <div class="item-icon"><svg class="icon"><use href="../assets/icons.svg#reminder"/></svg></div>
+        <div class="item-body">
+          <div class="item-kind">Rappel</div>
+          <h3 class="item-title">Appeler la mairie pour le passeport</h3>
+          <div class="item-facts">
+            <span class="fact"><svg class="icon"><use href="../assets/icons.svg#clock"/></svg><strong>Mer. 30 déc. à 10:00</strong></span>
+          </div>
+          <p class="excerpt">« Rappelle-moi d'appeler la mairie demain à 10 h pour le passeport. »</p>
+          <div class="item-foot">
+            <details class="disclosure">
+              <summary><svg class="icon chev"><use href="../assets/icons.svg#chevron"/></svg>Historique · 1</summary>
+              <ol class="timeline">
+                <li class="actor-classifier">
+                  <div class="line"><span class="who">Tri rapide</span><span>a créé</span><time>09:53</time></div>
+                </li>
+              </ol>
+            </details>
+            <div class="item-actions">
+              <form class="inline" method="post" action="/items/71/complete"><button class="btn btn-sm btn-done" type="submit"><svg class="icon"><use href="../assets/icons.svg#check"/></svg>Fait</button></form>
+              <form class="inline" method="post" action="/items/71/cancel"><button class="btn btn-sm btn-cancel" type="submit"><svg class="icon"><use href="../assets/icons.svg#x"/></svg>Annuler</button></form>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- Event, active, with a doubt -->
+      <article class="item kind-event">
+        <div class="item-icon"><svg class="icon"><use href="../assets/icons.svg#event"/></svg></div>
+        <div class="item-body">
+          <div class="item-kind">Événement</div>
+          <h3 class="item-title">Rendez-vous chez le Dr Martin</h3>
+          <div class="item-facts">
+            <span class="fact"><svg class="icon"><use href="../assets/icons.svg#event"/></svg><strong>Ven. 1 janv. à 13:30</strong></span>
+            <span class="fact"><svg class="icon"><use href="../assets/icons.svg#clock"/></svg>1 h</span>
+            <span class="fact"><svg class="icon"><use href="../assets/icons.svg#pin"/></svg>Cabinet du Dr Martin</span>
+          </div>
+          <div class="doubt"><svg class="icon"><use href="../assets/icons.svg#alert"/></svg><span>« Vendredi » peut être le 1er janvier, un jour férié, ou le 8.</span></div>
+          <p class="excerpt">« Et vendredi j'ai rendez-vous chez le docteur Martin à 13 h 30 »</p>
+          <div class="item-foot">
+            <details class="disclosure">
+              <summary><svg class="icon chev"><use href="../assets/icons.svg#chevron"/></svg>Historique · 2</summary>
+              <ol class="timeline">
+                <li class="actor-classifier">
+                  <div class="line"><span class="who">Tri rapide</span><span>a créé</span><time>09:53</time></div>
+                </li>
+                <li class="actor-reviewer">
+                  <div class="line"><span class="who">Relecteur</span><span>a modifié</span><time>10:21</time></div>
+                  <p class="reason">Ajout de la durée et du lieu ; la date reste à confirmer.</p>
+                </li>
+              </ol>
+            </details>
+            <div class="item-actions">
+              <form class="inline" method="post" action="/items/72/complete"><button class="btn btn-sm btn-done" type="submit"><svg class="icon"><use href="../assets/icons.svg#check"/></svg>Fait</button></form>
+              <form class="inline" method="post" action="/items/72/cancel"><button class="btn btn-sm btn-cancel" type="submit"><svg class="icon"><use href="../assets/icons.svg#x"/></svg>Annuler</button></form>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- Reminder, important, added by the reviewer -->
+      <article class="item kind-reminder">
+        <div class="item-icon"><svg class="icon"><use href="../assets/icons.svg#reminder"/></svg></div>
+        <div class="item-body">
+          <div class="item-kind">Rappel <span class="tag important"><svg class="icon"><use href="../assets/icons.svg#zap"/></svg>Important</span></div>
+          <h3 class="item-title">Partir chez le Dr Martin</h3>
+          <div class="item-facts">
+            <span class="fact"><svg class="icon"><use href="../assets/icons.svg#clock"/></svg><strong>Ven. 1 janv. à 12:30</strong></span>
+          </div>
+          <p class="excerpt">« préviens-moi une heure avant »</p>
+          <div class="item-foot">
+            <details class="disclosure">
+              <summary><svg class="icon chev"><use href="../assets/icons.svg#chevron"/></svg>Historique · 1</summary>
+              <ol class="timeline">
+                <li class="actor-reviewer">
+                  <div class="line"><span class="who">Relecteur</span><span>a créé</span><time>10:21</time></div>
+                  <p class="reason">« Préviens-moi une heure avant » demandait un rappel séparé.</p>
+                </li>
+              </ol>
+            </details>
+            <div class="item-actions">
+              <form class="inline" method="post" action="/items/75/complete"><button class="btn btn-sm btn-done" type="submit"><svg class="icon"><use href="../assets/icons.svg#check"/></svg>Fait</button></form>
+              <form class="inline" method="post" action="/items/75/cancel"><button class="btn btn-sm btn-cancel" type="submit"><svg class="icon"><use href="../assets/icons.svg#x"/></svg>Annuler</button></form>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- Agent task, handed over -->
+      <article class="item kind-agent">
+        <div class="item-icon"><svg class="icon"><use href="../assets/icons.svg#agent"/></svg></div>
+        <div class="item-body">
+          <div class="item-kind">Tâche pour un agent <span class="tag">KOU-7</span></div>
+          <h3 class="item-title">Écrire à Claire pour les photos du week-end</h3>
+          <p class="item-content">Rédiger un court message à Claire pour lui demander de partager les photos du week-end. Ton amical. Laisser le brouillon dans une note.</p>
+          <p class="excerpt">« il faudrait écrire à Claire pour lui demander les photos du week-end »</p>
+          <div class="item-foot">
+            <details class="disclosure">
+              <summary><svg class="icon chev"><use href="../assets/icons.svg#chevron"/></svg>Historique · 1</summary>
+              <ol class="timeline">
+                <li class="actor-reviewer">
+                  <div class="line"><span class="who">Relecteur</span><span>a créé</span><time>10:21</time></div>
+                </li>
+              </ol>
+            </details>
+            <div class="item-actions">
+              <form class="inline" method="post" action="/items/76/complete"><button class="btn btn-sm btn-done" type="submit"><svg class="icon"><use href="../assets/icons.svg#check"/></svg>Fait</button></form>
+              <form class="inline" method="post" action="/items/76/cancel"><button class="btn btn-sm btn-cancel" type="submit"><svg class="icon"><use href="../assets/icons.svg#x"/></svg>Annuler</button></form>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- Todo, done by the user (locked) -->
+      <article class="item kind-todo closed">
+        <div class="item-icon"><svg class="icon"><use href="../assets/icons.svg#todo"/></svg></div>
+        <div class="item-body">
+          <div class="item-kind">À faire <span class="tag done"><svg class="icon"><use href="../assets/icons.svg#check"/></svg>Fait</span> <span class="tag" title="Vous l'avez modifié : les agents n'y touchent plus"><svg class="icon"><use href="../assets/icons.svg#lock"/></svg>Vous</span></div>
+          <h3 class="item-title">Rassembler les papiers du passeport</h3>
+          <p class="excerpt">« Les papiers du passeport, c'est fait, je les ai mis dans la pochette bleue. »</p>
+          <div class="item-foot">
+            <details class="disclosure">
+              <summary><svg class="icon chev"><use href="../assets/icons.svg#chevron"/></svg>Historique · 2</summary>
+              <ol class="timeline">
+                <li class="actor-classifier">
+                  <div class="line"><span class="who">Tri rapide</span><span>a créé</span><time>09:53</time></div>
+                </li>
+                <li class="actor-user">
+                  <div class="line"><span class="who">Vous</span><span>avez marqué fait</span><time>10:40</time></div>
+                </li>
+              </ol>
+            </details>
+            <div class="item-actions">
+              <form class="inline" method="post" action="/items/73/reopen"><button class="btn btn-sm" type="submit"><svg class="icon"><use href="../assets/icons.svg#undo"/></svg>Rouvrir</button></form>
+            </div>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <h2 class="section-title">Coulisses</h2>
+    <div class="analyses">
+
+      <!-- First pass: the "classified" event (reasoning + model_output). -->
+      <details class="analysis fast">
+        <summary>
+          <span class="analysis-icon"><svg class="icon"><use href="../assets/icons.svg#zap"/></svg></span>
+          <span>
+            <span class="analysis-title">Tri rapide</span>
+            <span class="analysis-sub">09:53 · 4 éléments trouvés</span>
+          </span>
+          <svg class="icon chev"><use href="../assets/icons.svg#chevron"/></svg>
+        </summary>
+        <div class="analysis-body">
+          <div>
+            <h4>Raisonnement</h4>
+            <div class="thought">Le message est daté du mardi 29 décembre à 09:52.
+
+« Rappelle-moi d'appeler la mairie demain à 10 h » : un rappel, demain = mercredi 30 décembre, 10:00.
+
+« Vendredi j'ai rendez-vous chez le docteur Martin à 13 h 30 » : un événement. Le prochain vendredi est le 1er janvier. C'est un jour férié, un cabinet médical est sans doute fermé ; je le signale comme doute.
+
+« Préviens-moi une heure avant » : à rattacher au rendez-vous… je le mets dans la description de l'événement plutôt qu'un rappel séparé.
+
+« Écrire à Claire pour les photos » : une tâche, sans date.
+
+« Les papiers du passeport, c'est fait » : une tâche déjà terminée, je la crée avec le statut fait.</div>
+          </div>
+          <details class="disclosure">
+            <summary><svg class="icon chev"><use href="../assets/icons.svg#chevron"/></svg>Réponse brute du modèle</summary>
+            <pre class="raw" style="margin-top: .5rem">{
+  "items": [
+    { "kind": "reminder", "title": "Appeler la mairie pour le passeport", "at": "2026-12-30T10:00" },
+    { "kind": "event", "title": "Rendez-vous chez le Dr Martin", "start": "2027-01-01T13:30",
+      "doubt": "« Vendredi » peut être le 1er janvier, un jour férié, ou le 8." },
+    { "kind": "todo", "title": "Écrire à Claire pour les photos du week-end" },
+    { "kind": "todo", "title": "Rassembler les papiers du passeport", "done": true }
+  ]
+}</pre>
+          </details>
+        </div>
+      </details>
+
+      <!-- Second pass: the review batch (reviews.reasoning, .output, .summary) and the changes it made. -->
+      <details class="analysis review" open>
+        <summary>
+          <span class="analysis-icon"><svg class="icon"><use href="../assets/icons.svg#brain"/></svg></span>
+          <span>
+            <span class="analysis-title">Relecture</span>
+            <span class="analysis-sub">lot #6 · 10:21 · avec 2 autres messages</span>
+          </span>
+          <svg class="icon chev"><use href="../assets/icons.svg#chevron"/></svg>
+        </summary>
+        <div class="analysis-body">
+          <div>
+            <h4>Ce qu'il a changé</h4>
+            <ul class="changes">
+              <li><svg class="icon ok"><use href="../assets/icons.svg#check"/></svg><span>Créé « Partir chez le Dr Martin » (rappel, important) <span class="why">— « préviens-moi une heure avant » demande un rappel à part.</span></span></li>
+              <li><svg class="icon ok"><use href="../assets/icons.svg#check"/></svg><span>Modifié « Rendez-vous chez le Dr Martin » <span class="why">— durée et lieu ajoutés.</span></span></li>
+              <li><svg class="icon ok"><use href="../assets/icons.svg#check"/></svg><span>« Écrire à Claire » confié à un agent <span class="why">— un brouillon de message, rien qui demande l'utilisateur.</span></span></li>
+              <li><svg class="icon ok"><use href="../assets/icons.svg#question"/></svg><span>Question posée sur la date du rendez-vous.</span></li>
+              <li><svg class="icon no"><use href="../assets/icons.svg#lock"/></svg><span>Pas touché à « Rassembler les papiers du passeport » <span class="why">— vous l'aviez déjà modifié.</span></span></li>
+            </ul>
+          </div>
+          <div>
+            <h4>Raisonnement</h4>
+            <div class="thought">Trois messages dans ce lot. Celui de 09:52 est le seul avec des dates.
+
+Le tri rapide a mis « préviens-moi une heure avant » dans la description de l'événement. Ça ne servira à rien : rien ne se déclenche sur une description. Il faut un vrai rappel, à 12:30 le jour du rendez-vous, et important puisque c'est une demande explicite.
+
+La date : vendredi 1er janvier est férié. Les cabinets ferment en général, mais pas tous. Je ne peux pas trancher ; je laisse le 1er (lecture la plus littérale) et je pose la question.
+
+« Écrire à Claire » : c'est un message à rédiger, exactement le genre de chose qu'un agent peut préparer. Je le transforme en tâche d'agent, avec la consigne de laisser un brouillon.
+
+« Rassembler les papiers » est verrouillé par l'utilisateur, je n'y touche pas.</div>
+          </div>
+          <details class="disclosure">
+            <summary><svg class="icon chev"><use href="../assets/icons.svg#chevron"/></svg>Réponse brute du modèle</summary>
+            <pre class="raw" style="margin-top: .5rem">{
+  "summary": "Ajout d'un rappel une heure avant le rendez-vous et d'une tâche pour écrire à Claire. La date du rendez-vous est ambiguë : question posée.",
+  "operations": [
+    { "op": "create", "capture": "58925cdd…", "kind": "reminder", "title": "Partir chez le Dr Martin", "at": "2027-01-01T12:30", "important": true },
+    { "op": "update", "item": 72, "duration_minutes": 60, "location": "Cabinet du Dr Martin" },
+    { "op": "convert", "item": 74, "kind": "agent" },
+    { "op": "ask", "capture": "58925cdd…", "question": "Le rendez-vous chez le Dr Martin, c'est vendredi 1er janvier (férié) ou vendredi 8 ?" }
+  ]
+}</pre>
+          </details>
+          <p class="note">Le modèle de relecture ne partage pas toujours son raisonnement ; dans ce cas, seule sa réponse apparaît.</p>
+        </div>
+      </details>
+
+      <details class="analysis log">
+        <summary>
+          <span class="analysis-icon"><svg class="icon"><use href="../assets/icons.svg#history"/></svg></span>
+          <span>
+            <span class="analysis-title">Journal</span>
+            <span class="analysis-sub">5 événements</span>
+          </span>
+          <svg class="icon chev"><use href="../assets/icons.svg#chevron"/></svg>
+        </summary>
+        <div class="analysis-body journal">
+        <ol class="timeline">
+          <li>
+            <div class="line"><span>Audio reçu</span><time>09:53:02</time></div>
+          </li>
+          <li>
+            <div class="line"><span>Transcrit en 3,1 s</span><time>09:53:05</time></div>
+            <details class="disclosure"><summary>Détails</summary><pre>{
+  "model": "whisper-large-v3-turbo",
+  "duration_ms": 3104
+}</pre></details>
+          </li>
+          <li>
+            <div class="line"><span>4 éléments trouvés</span><time>09:53:09</time></div>
+          </li>
+          <li class="ev-action">
+            <div class="line"><span>Relu : 2 ajouts, 1 modification, 1 question</span><time>10:21:40</time></div>
+          </li>
+          <li class="ev-action">
+            <div class="line"><span>Tâche confiée à l'agent : KOU-7</span><time>10:22:01</time></div>
+          </li>
+        </ol>
+        </div>
+      </details>
+
+      <div class="card more-actions">
+        <span class="hint">Retranscrire l'audio et refaire les deux analyses depuis le début.</span>
+        <form class="inline" method="post" action="/captures/58925cdd-1c5e-4a22-98b5-785da604a823/retry">
+          <button class="btn btn-sm" type="submit"><svg class="icon"><use href="../assets/icons.svg#refresh"/></svg>Relancer</button>
+        </form>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

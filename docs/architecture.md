@@ -97,7 +97,7 @@ The actor always comes from the credentials or from the code path, never from th
 cannot pass itself off as the user.
 
 **The user wins.** Once the user changes an item, it is locked: the reviewer and agents can no longer
-modify it (the API answers `409`). Locked items show a 🔒 in the dashboard.
+modify it (the API answers `409`). Locked items are tagged "Vous" in the dashboard.
 
 **Notes** are also written to the Obsidian vault when `KOUN_VAULT_DIR` is set, as
 `Koun/Inbox/<date> <title> (<id>).md` with a small front matter (`koun_item`, `recorded`, `tags`). The
@@ -127,6 +127,10 @@ identical to the current item is ignored. A refused change is recorded on the ca
 the others. The reviewer never touches the data directly, which is what makes it replaceable
 (`server/src/reviewer.rs`): any system that produces this answer can review.
 
+The user answers a question with a few words (`POST /api/captures/{id}/answer`). The answer is kept
+with its question, and the capture goes back to the pool: the next batch rereads it with the exchange and
+applies the answer.
+
 If the review fails (model unreachable, answer that does not match the schema), the batch is marked
 failed and its captures go back to the pool for the next round. A batch interrupted by a restart is
 released the same way.
@@ -147,10 +151,34 @@ adding another means adding a variant, and the compiler lists what to handle.
 
 ## Dashboard
 
-A small web UI at the server's root, in French, made for a phone screen. Log in once with
-`KOUN_API_KEY` (kept in a cookie). It shows the captures with their status, and for each one: the audio,
-the transcript, the reviewer's question, the items with their history, and the events. Items can be
-marked done, cancelled or reopened; a capture can be processed again from scratch.
+A web UI at the server's root, in French, for the phone and the desktop (`server/src/dashboard/`). Log in
+once with `KOUN_API_KEY` (kept in a cookie). Four pages:
+
+- **Maintenant** (`/`): the reviewer's questions, to answer on the spot; what is late and what has no
+  date (both foldable); today, with a line at the present time; the next 7 days and the important things
+  further away; the agents' tasks; what was done today. The same grouping as `GET /api/now`.
+- **Agenda** (`/agenda`): six weeks from the current one, with week numbers (`?vue=grille`), or one week
+  with a row per day (`?vue=semaine`; the last view used is kept in a cookie). A day's items are beside
+  the weeks, or in a drawer on a phone, where a swipe moves the weeks. `?depuis=<day>` moves it.
+- **Captures** (`/captures`): failures and questions first, then every message as a timeline.
+- **A capture** (`/captures/{id}`): the audio, the transcript, the question and the answers, the items
+  with their history, and behind the scenes the first pass, the review and the events.
+
+Items can be marked done, cancelled or reopened; a capture can be processed again from scratch.
+
+Pages are rendered on the server with Maud. The stylesheet, icons, htmx and `koun.js` are in
+`server/assets/` and built into the binary (`/assets/…`, cached by version). htmx sends the forms
+without leaving the page; `koun.js` then fetches the page again and swaps its `<main>`. It does the same
+on every event of `/api/events`, except while an answer is being typed or a message is playing. Without
+JavaScript, the forms still work (they redirect back). `server/mockups/` holds the HTML mockups the pages
+were drawn from.
+
+## Live updates
+
+Every change (capture, item, review batch) is announced on an in-process broadcast channel and streamed
+to clients as server-sent events (`GET /api/events`, `server/src/events.rs`). Events only say what
+changed; clients reload it through the API. The streams end when the server stops, so they do not hold
+up a graceful shutdown.
 
 ## Data
 
@@ -161,6 +189,7 @@ Migrations run at startup (`server/migrations/`).
 |---|---|
 | `captures` | One row per voice message: times, audio file, status, transcript, error, review batch, open question |
 | `capture_events` | History of each capture, with optional JSON data |
-| `items` | Items, current version: kind, content (JSON), doubt, state, user lock, vault file, task reference |
+| `items` | Items, current version: kind, content (JSON), doubt, state, user lock, vault file, task reference, due day and time (copied from the content, to list by date) |
 | `item_changes` | History of each item: actor, action, item after the change, reason |
 | `reviews` | Review batches: status, summary, the model's reasoning and raw answer, error |
+| `capture_answers` | The user's answers to the reviewer's questions, with the question |

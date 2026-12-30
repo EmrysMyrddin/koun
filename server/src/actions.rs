@@ -1,6 +1,7 @@
 //! Changes shared by the API, the dashboard and the worker. Each one runs in a transaction, then
-//! refreshes the capture status and brings the vault in line.
+//! refreshes the capture status, brings the vault in line and announces the change.
 
+use sqlx::SqliteConnection;
 use uuid::fmt::Hyphenated;
 
 use crate::{
@@ -8,6 +9,7 @@ use crate::{
     classify::Item,
     db::{self, CaptureStatus, EventKind},
     error::AppError,
+    events::Change,
     items::{self, Actor, ItemRecord, ItemState},
     vault,
 };
@@ -15,6 +17,15 @@ use crate::{
 async fn sync_vault(state: &AppState, item_id: i64) {
     if let Err(error) = vault::sync_item(state, item_id).await {
         tracing::warn!(item_id, error = %format!("{error:#}"), "could not update the vault");
+    }
+}
+
+/// After an item changed: the vault, then the clients. Its capture's status may have changed too.
+async fn item_changed(state: &AppState, id: i64, capture_id: Option<Hyphenated>) {
+    sync_vault(state, id).await;
+    state.notify(Change::Item { id, capture_id });
+    if let Some(capture_id) = capture_id {
+        state.notify(Change::Capture { id: capture_id });
     }
 }
 
@@ -30,8 +41,9 @@ pub async fn save_classification(state: &AppState, capture_id: Hyphenated, new_i
     db::refresh_status(&mut tx, capture_id).await?;
     tx.commit().await?;
     for id in ids {
-        sync_vault(state, id).await;
+        item_changed(state, id, Some(capture_id)).await;
     }
+    state.notify(Change::Capture { id: capture_id });
     Ok(())
 }
 
@@ -51,7 +63,7 @@ pub async fn create_items(
     db::refresh_status(&mut tx, capture_id).await?;
     tx.commit().await?;
     for id in &ids {
-        sync_vault(state, *id).await;
+        item_changed(state, *id, Some(capture_id)).await;
     }
     Ok(ids)
 }
@@ -69,7 +81,7 @@ pub async fn update_item(
         db::refresh_status(&mut tx, capture_id).await?;
     }
     tx.commit().await?;
-    sync_vault(state, id).await;
+    item_changed(state, id, record.capture_id).await;
     Ok(record)
 }
 
@@ -86,7 +98,7 @@ pub async fn set_item_state(
         db::refresh_status(&mut tx, capture_id).await?;
     }
     tx.commit().await?;
-    sync_vault(state, id).await;
+    item_changed(state, id, record.capture_id).await;
     Ok(record)
 }
 
@@ -104,6 +116,34 @@ pub async fn set_question(state: &AppState, capture_id: Hyphenated, question: Op
     db::add_event(&mut *tx, capture_id, EventKind::Action, &message, None).await?;
     db::refresh_status(&mut tx, capture_id).await?;
     tx.commit().await?;
+    state.notify(Change::Capture { id: capture_id });
+    Ok(())
+}
+
+/// Answers the reviewer's open question. The question is closed and the capture goes back to the
+/// reviewer, which rereads it with the answer at its next pass.
+pub async fn answer_question(state: &AppState, capture_id: Hyphenated, answer: &str) -> Result<(), AppError> {
+    let mut tx = state.pool.begin().await?;
+    record_answer(&mut tx, capture_id, answer).await?;
+    tx.commit().await?;
+    state.notify(Change::Capture { id: capture_id });
+    Ok(())
+}
+
+async fn record_answer(conn: &mut SqliteConnection, capture_id: Hyphenated, answer: &str) -> Result<(), AppError> {
+    let answer = answer.trim();
+    if answer.is_empty() {
+        return Err(AppError::BadRequest("the answer is empty".into()));
+    }
+    let capture = db::find_capture(&mut *conn, capture_id).await?.ok_or(AppError::NotFound)?;
+    let question = capture
+        .question
+        .ok_or_else(|| AppError::Conflict("this capture has no open question".into()))?;
+    db::add_answer(&mut *conn, capture_id, &question, answer).await?;
+    db::set_question(&mut *conn, capture_id, None).await?;
+    db::send_back_to_review(&mut *conn, capture_id).await?;
+    db::add_event(&mut *conn, capture_id, EventKind::Action, &format!("Réponse : {answer}"), None).await?;
+    db::refresh_status(conn, capture_id).await?;
     Ok(())
 }
 
@@ -128,5 +168,52 @@ pub async fn requeue_capture(state: &AppState, id: Hyphenated) -> Result<(), App
         }
     }
     state.wake_worker.notify_one();
+    state.notify(Change::Capture { id });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::Utc;
+
+    use super::*;
+    use crate::db::NewCapture;
+
+    #[tokio::test]
+    async fn an_answer_closes_the_question_and_sends_the_capture_back_to_review() {
+        let pool = db::test_pool().await;
+        let id = uuid::Uuid::new_v4().hyphenated();
+        let new = NewCapture {
+            id,
+            recorded_at: Utc::now().fixed_offset(),
+            audio_file: "a.m4a".into(),
+            audio_mime: "audio/mp4".into(),
+        };
+        db::insert_capture(&pool, &new).await.unwrap();
+        let mut conn = pool.acquire().await.unwrap();
+
+        let error = record_answer(&mut conn, id, "le 8").await.unwrap_err();
+        assert!(matches!(error, AppError::Conflict(_)), "no question yet: {error}");
+
+        let review = sqlx::query!("INSERT INTO reviews (created_at, status, reviewer) VALUES ('2026-12-29', 'done', 'x')")
+            .execute(&mut *conn)
+            .await
+            .unwrap()
+            .last_insert_rowid();
+        sqlx::query!("UPDATE captures SET status = 'needs_review', review_id = ?, question = 'Le 1er ou le 8 ?' WHERE id = ?", review, id)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        assert!(matches!(record_answer(&mut conn, id, "  ").await, Err(AppError::BadRequest(_))));
+
+        record_answer(&mut conn, id, " le 8 ").await.unwrap();
+        let capture = db::find_capture(&mut *conn, id).await.unwrap().unwrap();
+        assert_eq!(capture.question, None);
+        assert_eq!(capture.review_id, None);
+        let unreviewed = db::list_unreviewed(&mut *conn).await.unwrap();
+        assert_eq!(unreviewed.iter().map(|c| c.id).collect::<Vec<_>>(), [id]);
+        let answers = db::list_answers(&mut *conn, id).await.unwrap();
+        assert_eq!(answers.len(), 1);
+        assert_eq!((answers[0].question.as_str(), answers[0].answer.as_str()), ("Le 1er ou le 8 ?", "le 8"));
+    }
 }

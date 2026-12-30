@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Captures · Koun</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="index.html"><span class="brand-mark"><svg class="icon"><use href="../assets/icons.svg#mic"/></svg></span>Koun</a>
+      <nav>
+        <a class="nav-link" href="index.html"><svg class="icon"><use href="../assets/icons.svg#sun"/></svg><span class="label">Maintenant</span></a>
+        <a class="nav-link" href="agenda.html"><svg class="icon"><use href="../assets/icons.svg#event"/></svg><span class="label">Agenda</span></a>
+        <a class="nav-link" href="captures.html" aria-current="page"><svg class="icon"><use href="../assets/icons.svg#inbox"/></svg><span class="label">Captures</span></a>
+        <a class="nav-link" href="connect.html"><svg class="icon"><use href="../assets/icons.svg#smartphone"/></svg><span class="label">Connecter l'iPhone</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="page-head">
+      <h1>Captures</h1>
+      <p class="subtitle">Vos messages vocaux et ce que Koun en a fait.</p>
+    </div>
+
+    <!-- Current state: hidden entirely when there is nothing to say. -->
+    <div class="overview">
+      <!-- Only when a reviewer is configured and captures wait for it. -->
+      <div class="review-bar">
+        <svg class="icon"><use href="../assets/icons.svg#sparkles"/></svg>
+        <div class="text">
+          <strong>2 captures</strong> attendent le relecteur.
+          <span class="hint">Il passe toutes les 30 minutes.</span>
+        </div>
+        <form class="inline" method="post" action="/reviews/run">
+          <button class="btn btn-sm" type="submit">Relire maintenant</button>
+        </form>
+      </div>
+
+      <a class="attention failed" href="capture-failed.html">
+        <div class="kicker"><svg class="icon"><use href="../assets/icons.svg#alert"/></svg>Échec du traitement<time>Hier, 23:30</time></div>
+        <p class="attention-text">Transcription impossible : le serveur de transcription ne répond pas.</p>
+      </a>
+
+      <a class="attention" href="capture.html">
+        <div class="kicker"><svg class="icon"><use href="../assets/icons.svg#question"/></svg>Le relecteur demande<time>Aujourd'hui, 09:52</time></div>
+        <p class="attention-text">Le rendez-vous chez le Dr Martin, c'est vendredi 1er janvier (férié) ou vendredi 8 ?</p>
+      </a>
+    </div>
+
+    <div class="history-head">
+      <h2>Historique</h2>
+      <span class="hint">6 messages en 3 jours</span>
+    </div>
+
+    <ol class="tl">
+      <li class="tl-day">Aujourd'hui</li>
+
+      <li class="tl-entry processing">
+        <time>10:14</time>
+        <a class="tl-card" href="capture-processing.html">
+          <span class="pill processing">Transcription…</span>
+          <p class="entry-text pending">Transcription en cours…</p>
+        </a>
+      </li>
+
+      <li class="tl-entry review">
+        <time>09:52</time>
+        <a class="tl-card" href="capture.html">
+          <span class="pill review">À vérifier</span>
+          <p class="entry-text">Rappelle-moi d'appeler la mairie demain à 10 h pour le passeport. Et vendredi j'ai rendez-vous chez le docteur Martin à 13 h 30, préviens-moi une heure avant. Ah, et il faudrait écrire à Claire pour lui demander les photos du week-end.</p>
+          <div class="chips">
+            <span class="chip kind-reminder"><svg class="icon"><use href="../assets/icons.svg#reminder"/></svg><span>Appeler la mairie pour le passeport</span></span>
+            <span class="chip kind-event"><svg class="icon"><use href="../assets/icons.svg#event"/></svg><span>Rendez-vous chez le Dr Martin</span></span>
+            <span class="chip kind-agent"><svg class="icon"><use href="../assets/icons.svg#agent"/></svg><span>Écrire à Claire pour les photos</span></span>
+            <span class="chip more"><span>+2</span></span>
+          </div>
+        </a>
+      </li>
+
+      <li class="tl-entry done">
+        <time>07:41</time>
+        <a class="tl-card" href="capture.html">
+          <p class="entry-text">Idée pour le jardin : planter des framboisiers le long du mur sud, au printemps. Demander à Paul s'il a des boutures.</p>
+          <div class="chips">
+            <span class="chip kind-note"><svg class="icon"><use href="../assets/icons.svg#note"/></svg><span>Framboisiers le long du mur sud</span></span>
+            <span class="chip kind-todo"><svg class="icon"><use href="../assets/icons.svg#todo"/></svg><span>Demander des boutures à Paul</span></span>
+          </div>
+        </a>
+      </li>
+
+      <li class="tl-day">Hier</li>
+
+      <li class="tl-entry failed">
+        <time>23:30</time>
+        <a class="tl-card" href="capture-failed.html">
+          <span class="pill failed">Échec</span>
+          <p class="entry-text error">Transcription impossible : le serveur de transcription ne répond pas.</p>
+        </a>
+      </li>
+
+      <li class="tl-entry done">
+        <time>18:02</time>
+        <a class="tl-card" href="capture.html">
+          <p class="entry-text">Acheter du lait, des œufs et du pain en rentrant. Et rappelle-moi d'appeler le garage demain à 10 h, et de sortir les poubelles à 18 h 30.</p>
+          <div class="chips">
+            <span class="chip kind-todo closed"><svg class="icon"><use href="../assets/icons.svg#todo"/></svg><span>Acheter lait, œufs, pain</span></span>
+            <span class="chip kind-reminder"><svg class="icon"><use href="../assets/icons.svg#reminder"/></svg><span>Appeler le garage</span></span>
+            <span class="chip kind-reminder"><svg class="icon"><use href="../assets/icons.svg#reminder"/></svg><span>Sortir les poubelles</span></span>
+          </div>
+        </a>
+      </li>
+
+      <li class="tl-day">Lundi 28 décembre</li>
+
+      <li class="tl-entry done">
+        <time>14:10</time>
+        <a class="tl-card" href="capture.html">
+          <p class="entry-text">Prépare un mail pour le propriétaire au sujet de la fuite sous l'évier, poli mais ferme, et demande-lui quand le plombier peut passer.</p>
+          <div class="chips">
+            <span class="chip kind-agent closed"><svg class="icon"><use href="../assets/icons.svg#agent"/></svg><span>Mail au propriétaire pour la fuite</span></span>
+            <span class="chip kind-note"><svg class="icon"><use href="../assets/icons.svg#note"/></svg><span>Brouillon du mail au propriétaire</span></span>
+          </div>
+        </a>
+      </li>
+    </ol>
+  </main>
+</body>
+</html>
