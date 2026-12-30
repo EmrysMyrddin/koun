@@ -850,6 +850,7 @@ details.disclosure[open] > summary .chev { transform: rotate(90deg); }
 }
 
 .group-title .sub { color: var(--muted); font-size: .88rem; font-weight: 500; }
+.all-done { display: flex; align-items: center; gap: .4rem; color: var(--ok); font-weight: 600; }
 .group.late .group-title { color: var(--danger); }
 
 .tasks {

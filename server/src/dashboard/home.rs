@@ -47,7 +47,13 @@ fn content(plan: &Now, clock: &Clock, title: String) -> Html {
             h1 { (title) }
             p class="subtitle" {
                 strong {
-                    @if plan.today.is_empty() { "Rien de prévu aujourd'hui" } @else { (count(plan.today.len(), "chose")) " aujourd'hui" }
+                    @if !plan.today.is_empty() {
+                        (count(plan.today.len(), "chose")) " aujourd'hui"
+                    } @else if all_done(plan) {
+                        "Tout est fait pour aujourd'hui"
+                    } @else {
+                        "Rien de prévu aujourd'hui"
+                    }
                 }
                 @if !plan.overdue.is_empty() { " · " (plan.overdue.len()) " en retard" }
                 @if !plan.done_today.is_empty() { " · " (count(plan.done_today.len(), "faite")) }
@@ -65,6 +71,11 @@ fn content(plan: &Now, clock: &Clock, title: String) -> Html {
         }
         (done_today(plan, clock))
     }
+}
+
+/// Nothing left for today, and something for today was done.
+fn all_done(plan: &Now) -> bool {
+    plan.today.is_empty() && plan.done_today.iter().any(|done| done.record.due_date == Some(plan.date))
 }
 
 /// An open question of the reviewer, with the field to answer it.
@@ -139,7 +150,9 @@ fn today(plan: &Now, clock: &Clock) -> Html {
     html! {
         section class="group" {
             h2 class="group-title" { "Aujourd'hui" }
-            @if ordered.is_empty() {
+            @if ordered.is_empty() && all_done(plan) {
+                p class="all-done" { (icon("check")) "Tout est fait pour aujourd'hui. Bravo !" }
+            } @else if ordered.is_empty() {
                 p class="hint" { "Rien de prévu aujourd'hui." }
             } @else {
                 ul class="tasks" {
