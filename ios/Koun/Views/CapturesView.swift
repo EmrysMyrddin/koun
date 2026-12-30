@@ -8,6 +8,8 @@ struct CapturesView: View {
     @State private var connecting = false
     @State private var setupError: String?
     @State private var path: [UUID] = []
+    /// A failed capture to delete, once confirmed.
+    @State private var deleting: UUID?
 
     init() {
         #if DEBUG
@@ -54,6 +56,22 @@ struct CapturesView: View {
             }
             .refreshable { await plan.refreshAll() }
             .navigationTitle("Captures")
+            .confirmationDialog("Supprimer ce message ?", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } },
+                                titleVisibility: .visible) {
+                Button("Supprimer", role: .destructive) {
+                    guard let id = deleting else { return }
+                    deleting = nil
+                    Task {
+                        do {
+                            try await library.deleteFailed(id)
+                        } catch {
+                            plan.actionError = error.localizedDescription
+                        }
+                    }
+                }
+            } message: {
+                Text("Le message et son audio seront supprimés. Ce n'est pas réversible.")
+            }
             .navigationDestination(for: UUID.self) { id in
                 CaptureDetailView(id: id)
             }
@@ -111,6 +129,12 @@ struct CapturesView: View {
                     NavigationLink(value: capture.id) {
                         Attention(symbol: "exclamationmark.triangle.fill", kicker: "Échec du traitement", tint: .kounDanger,
                                   time: French.moment(capture.recordedAt, today: today), text: capture.error ?? "Erreur inconnue")
+                    }
+                    .swipeActions(edge: .trailing) {
+                        Button { deleting = capture.id } label: { Label("Supprimer", systemImage: "trash") }
+                            .tint(.kounDanger)
+                        Button { Task { await plan.retry(capture.id) } } label: { Label("Relancer", systemImage: "arrow.clockwise") }
+                            .tint(.accentColor)
                     }
                 }
                 ForEach(questions) { capture in

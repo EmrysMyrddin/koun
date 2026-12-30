@@ -87,6 +87,15 @@ final class CaptureLibrary {
         reloadLocal()
     }
 
+    /// A failed capture, deleted from the server and from the phone.
+    func deleteFailed(_ id: UUID) async throws {
+        guard let client else { throw KounError.notConfigured }
+        try await client.delete(capture: id)
+        server.removeAll { $0.id == id }
+        saveCache()
+        delete(id)
+    }
+
     /// A capture the server just returned (upload or detail), merged into the list.
     func merge(_ capture: Capture) {
         if let index = server.firstIndex(where: { $0.id == capture.id }) {

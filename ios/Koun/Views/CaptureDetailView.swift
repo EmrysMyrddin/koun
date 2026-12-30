@@ -11,6 +11,8 @@ struct CaptureDetailView: View {
     @State private var review: ReviewBatch?
     @State private var loadError: String?
     @State private var confirmRetry = false
+    @State private var confirmDelete = false
+    @Environment(\.dismiss) private var dismiss
 
     private var row: CaptureRow? { library.row(id) }
     private var capture: Capture? { detail?.capture ?? row?.server }
@@ -66,13 +68,37 @@ struct CaptureDetailView: View {
                         .font(.headline)
                         .foregroundStyle(Color.kounDanger)
                     Text(capture.error ?? "Erreur inconnue").font(.callout)
-                    Button {
-                        Task { await plan.retry(id) }
-                    } label: {
-                        Label("Relancer", systemImage: "arrow.clockwise")
+                    HStack {
+                        Button {
+                            Task { await plan.retry(id) }
+                        } label: {
+                            Label("Relancer", systemImage: "arrow.clockwise")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Button(role: .destructive) {
+                            confirmDelete = true
+                        } label: {
+                            Label("Supprimer", systemImage: "trash")
+                        }
+                        .buttonStyle(.bordered)
+                .confirmationDialog("Supprimer ce message ?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button("Supprimer", role: .destructive) {
+                        Task {
+                            do {
+                                try await library.deleteFailed(id)
+                                dismiss()
+                            } catch {
+                                plan.actionError = error.localizedDescription
+                            }
+                        }
                     }
-                    .buttonStyle(.borderedProminent)
-                    Text("L'audio est conservé : rien n'est perdu.").font(.caption).foregroundStyle(.secondary)
+                } message: {
+                    Text("Le message et son audio seront supprimés. Ce n'est pas réversible.")
+                }
+                    }
+                    Text("Relancer garde l'audio. Supprimer, si le message ne contient rien d'utile.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -224,6 +250,10 @@ struct CaptureDetailView: View {
             } else {
                 review = nil
             }
+        } catch KounError.server(status: 404, _) where library.row(id)?.server != nil {
+            // Deleted meanwhile, from the dashboard.
+            await library.refresh()
+            dismiss()
         } catch {
             loadError = error.localizedDescription
         }

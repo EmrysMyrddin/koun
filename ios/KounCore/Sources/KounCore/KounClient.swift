@@ -64,6 +64,11 @@ public struct KounClient: Sendable {
         _ = try await send(request("api/captures/\(capture.koun)/question", json: #"{"question": null}"#))
     }
 
+    /// Deletes a capture whose processing failed, with its audio; the server refuses the others.
+    public func delete(capture: UUID) async throws {
+        _ = try await send(request("api/captures/\(capture.koun)", method: "DELETE"))
+    }
+
     public func retry(capture: UUID) async throws {
         _ = try await send(request("api/captures/\(capture.koun)/retry", json: ""))
     }
@@ -129,10 +134,11 @@ public struct KounClient: Sendable {
 
     // MARK: -
 
-    private func request(_ path: String, query: [URLQueryItem] = [], json body: String? = nil) -> URLRequest {
+    private func request(_ path: String, query: [URLQueryItem] = [], json body: String? = nil, method: String? = nil) -> URLRequest {
         var request = URLRequest(url: config.url(path, query: query))
         request.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 20
+        if let method { request.httpMethod = method }
         if let body {
             request.httpMethod = "POST"
             if !body.isEmpty {
