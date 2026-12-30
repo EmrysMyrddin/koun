@@ -411,3 +411,48 @@ private func temporaryDirectory() throws -> URL {
         #expect(data["model_output"]?.pretty == "{\n  \"items\" : [\n\n  ]\n}")
     }
 }
+
+@Suite struct LocalChangeTests {
+    func record(_ id: Int, _ kind: String, due: String?, time: String? = nil) throws -> ItemRecord {
+        let json = """
+        {"id": \(id), "capture_id": null, "kind": "\(kind)", "item": {"type": "\(kind)", "title": "n\(id)"},
+         "doubt": null, "state": "active", "user_locked": false, "task_ref": null,
+         "due_date": \(due.map { "\"\($0)\"" } ?? "null"), "due_time": \(time.map { "\"\($0)\"" } ?? "null"),
+         "created_at": "2026-12-28T18:00:22Z", "updated_at": "2026-12-28T18:00:22Z"}
+        """
+        return try KounJSON.decoder().decode(ItemRecord.self, from: Data(json.utf8))
+    }
+
+    func plan(today: [ItemRecord], undated: [ItemRecord]) throws -> NowPlan {
+        let encoder = KounJSON.encoder()
+        let list = { (records: [ItemRecord]) in String(decoding: try encoder.encode(records), as: UTF8.self) }
+        let json = """
+        {"date": "2026-12-29", "time": "10:30", "questions": [], "overdue": [], "today": \(try list(today)),
+         "upcoming": [], "upcoming_until": "2027-01-05", "important_later": [], "later_count": 0,
+         "undated": \(try list(undated)), "agents": [], "done_today": []}
+        """
+        return try KounJSON.decoder().decode(NowPlan.self, from: Data(json.utf8))
+    }
+
+    @Test func movesAnItemWithoutTheServer() throws {
+        let morning = try record(1, "reminder", due: "2026-12-29", time: "09:00")
+        let evening = try record(2, "event", due: "2026-12-29", time: "19:00")
+        let someday = try record(3, "todo", due: nil)
+        let start = try plan(today: [morning, evening], undated: [someday])
+
+        let done = start.setting(morning, to: .done)
+        #expect(done.today.map(\.id) == [2])
+        #expect(done.doneToday.map(\.id) == [1])
+        #expect(done.doneToday[0].record.state == .done)
+        #expect(done.doneToday[0].completedBy == .user)
+
+        let reopened = done.setting(done.doneToday[0].record, to: .active)
+        #expect(reopened.today.map(\.id) == [1, 2])
+        #expect(reopened.today[0].state == .active)
+        #expect(reopened.doneToday.isEmpty)
+
+        let cancelled = start.setting(someday, to: .cancelled)
+        #expect(cancelled.undated.isEmpty)
+        #expect(cancelled.doneToday.isEmpty)
+    }
+}

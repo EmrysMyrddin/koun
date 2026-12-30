@@ -48,9 +48,12 @@ struct RootView: View {
             }
         }
         .recordControls()
+        .celebrations(.main)
         // Live updates while the app is in front.
         .task(id: scenePhase == .active) {
             guard scenePhase == .active else { return }
+            Haptics.shared.prepare()
+            Celebrations.main.warmUp()
             await plan.listen()
         }
         .onOpenURL { url in

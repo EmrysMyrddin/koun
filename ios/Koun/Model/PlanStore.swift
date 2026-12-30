@@ -1,6 +1,7 @@
 import Foundation
 import KounCore
 import Observation
+import SwiftUI
 
 /// What there is to do: "Maintenant", the agenda's days and the reviewer, kept up to date by the server's
 /// live updates while the app is open. Actions on items go through here, so that every screen shows them.
@@ -21,8 +22,12 @@ final class PlanStore {
     private(set) var isLive = false
     /// The last action that failed, for an alert.
     var actionError: String?
-    /// Items being changed, shown in their new state until the server answers.
+    /// Items changed here, shown in their new state until the screens have the server's.
     private(set) var pending: [Int: ItemState] = [:]
+    /// Rows playing their animation: reloads wait, so that the lists do not move under them.
+    private var settling = 0
+    /// Bumped on each change made here: an answer the server sent before it is out of date.
+    private var localChanges = 0
 
     private var loadedWeeks: Set<Day> = []
     /// The weeks the agenda shows, reloaded on changes.
@@ -50,8 +55,10 @@ final class PlanStore {
             nowError = KounError.notConfigured.localizedDescription
             return
         }
+        let changes = localChanges
         do {
             let plan = try await client.now()
+            guard changes == localChanges, settling == 0 else { return }
             now = plan
             nowLoadedAt = .now
             nowError = nil
@@ -108,6 +115,9 @@ final class PlanStore {
         refreshTask?.cancel()
         refreshTask = Task {
             try? await Task.sleep(for: .milliseconds(300))
+            while settling > 0, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
             guard !Task.isCancelled else { return }
             await refreshAll()
         }
@@ -138,20 +148,59 @@ final class PlanStore {
 
     // MARK: Actions
 
+    /// Shows the change at once and tells the server meanwhile. The row stays in place while it plays its
+    /// animation, then moves (done to "Fait aujourd'hui"). If the server refuses, everything is reloaded.
     func set(_ record: ItemRecord, to state: ItemState) async {
         guard let client else { return }
         pending[record.id] = state
-        do {
-            switch state {
-            case .done: try await client.complete(item: record.id)
-            case .cancelled: try await client.cancel(item: record.id)
-            case .active: try await client.reopen(item: record.id)
+        localChanges += 1
+        settling += 1
+        let sending = Task { () -> Error? in
+            do {
+                switch state {
+                case .done: try await client.complete(item: record.id)
+                case .cancelled: try await client.cancel(item: record.id)
+                case .active: try await client.reopen(item: record.id)
+                }
+                return nil
+            } catch {
+                return error
             }
-        } catch {
-            actionError = error.localizedDescription
         }
-        await refreshAll()
-        pending[record.id] = nil
+        try? await Task.sleep(for: .milliseconds(state == .done ? 2600 : 350))
+        localChanges += 1
+        withAnimation(.snappy) {
+            now = now?.setting(record, to: state)
+            showInAgenda(record, as: state)
+        }
+        settling -= 1
+
+        if let error = await sending.value {
+            // Back as it was, even if the server cannot be reached to say so.
+            actionError = error.localizedDescription
+            pending[record.id] = nil
+            localChanges += 1
+            withAnimation(.snappy) {
+                now = now?.setting(record, to: record.state)
+                showInAgenda(record, as: record.state)
+            }
+            scheduleRefresh()
+            return
+        }
+        scheduleRefresh()
+        // Until the screens have reloaded.
+        try? await Task.sleep(for: .seconds(10))
+        if pending[record.id] == state { pending[record.id] = nil }
+    }
+
+    private func showInAgenda(_ record: ItemRecord, as state: ItemState) {
+        guard let day = record.dueDate, var records = days[day] else { return }
+        if state == .cancelled {
+            records.removeAll { $0.id == record.id }
+        } else if let index = records.firstIndex(where: { $0.id == record.id }) {
+            records[index] = records[index].with(state: state)
+        }
+        days[day] = records
     }
 
     /// Whether the answer went through.

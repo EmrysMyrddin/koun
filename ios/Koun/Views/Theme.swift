@@ -140,7 +140,7 @@ struct FoldHeader: View {
                     .font(.caption.weight(.bold))
                     .rotationEffect(.degrees(folded ? 0 : 90))
                 Text(title)
-                Text("\(count)").foregroundStyle(.secondary)
+                Text("\(count)").foregroundStyle(.secondary).contentTransition(.numericText())
                 if let sub { Text(sub).foregroundStyle(.secondary).textCase(nil) }
                 Spacer()
             }

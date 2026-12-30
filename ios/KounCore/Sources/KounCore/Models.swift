@@ -122,7 +122,7 @@ public struct ItemRecord: Codable, Hashable, Sendable, Identifiable {
     public let kind: ItemKind
     public let item: ItemContent
     public let doubt: String?
-    public let state: ItemState
+    public internal(set) var state: ItemState
     public let userLocked: Bool
     public let taskRef: String?
     /// The day it is due, and the time ("13:30") when there is one.
@@ -133,6 +133,12 @@ public struct ItemRecord: Codable, Hashable, Sendable, Identifiable {
 
     public var title: String { item.title ?? "Sans titre" }
     public var isActive: Bool { state == .active }
+
+    public func with(state: ItemState) -> ItemRecord {
+        var record = self
+        record.state = state
+        return record
+    }
 }
 
 public enum ItemKind: Hashable, Sendable, Codable {

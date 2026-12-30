@@ -444,6 +444,8 @@ struct DaySheet: View {
     let day: Day
     @Environment(PlanStore.self) private var plan
     @Environment(\.dismiss) private var dismiss
+    /// The sheet covers the tabs' layer: its own, for the confetti.
+    @State private var celebrations = Celebrations()
 
     var body: some View {
         let clock = Clock.now()
@@ -473,6 +475,7 @@ struct DaySheet: View {
             }
             .navigationDestination(for: UUID.self) { CaptureDetailView(id: $0) }
         }
+        .celebrations(celebrations)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }

@@ -10,6 +10,14 @@ struct TaskRow: View {
     var details: [String]?
     @Environment(PlanStore.self) private var plan
     @Environment(CaptureLibrary.self) private var library
+    @Environment(Celebrations.self) private var celebrations
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Times the user marked it done here, for the celebration.
+    @State private var cheers = 0
+    /// Just done: the row glows until it moves away.
+    @State private var glowing = false
+    /// The tick's centre on screen, where the confetti comes from.
+    @State private var tickCenter: CGPoint = .zero
 
     private var state: ItemState { plan.state(of: record) }
     private var isActive: Bool { state == .active }
@@ -37,6 +45,7 @@ struct TaskRow: View {
                     .tint(.accentColor)
             }
         }
+        .listRowBackground(glowing ? RowGlow() : nil)
         .contextMenu {
             if isActive {
                 Button { act(.done) } label: { Label("Fait", systemImage: "checkmark") }
@@ -52,23 +61,22 @@ struct TaskRow: View {
             Button {
                 act(isActive ? .done : .active)
             } label: {
-                Image(systemName: tickSymbol)
-                    .font(.title3)
-                    .foregroundStyle(isActive ? Color.secondary : Color.kounOK)
-                    .contentTransition(.symbolEffect(.replace))
+                Tick(state: state, cheers: cheers)
+                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+                    .onGeometryChange(for: CGPoint.self) {
+                        let frame = $0.frame(in: .global)
+                        return CGPoint(x: frame.midX, y: frame.midY)
+                    } action: { tickCenter = $0 }
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(isActive ? "Fait" : "Rouvrir")
-            .sensoryFeedback(.success, trigger: state) { _, new in new == .done }
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     if record.item.isImportant {
                         Image(systemName: "bolt.fill").foregroundStyle(Color.kounWarn).font(.caption)
                     }
-                    Text(record.title)
-                        .strikethrough(state == .cancelled)
-                        .foregroundStyle(isActive ? .primary : .secondary)
+                    StruckTitle(title: record.title, state: state)
                 }
                 meta
             }
@@ -86,13 +94,12 @@ struct TaskRow: View {
             }
         }
         .padding(.vertical, 2)
-    }
-
-    private var tickSymbol: String {
-        switch state {
-        case .active: "circle"
-        case .done: "checkmark.circle.fill"
-        case .cancelled: "xmark.circle"
+        .keyframeAnimator(initialValue: 1.0, trigger: cheers) { content, scale in
+            content.scaleEffect(scale, anchor: .leading)
+        } keyframes: { _ in
+            CubicKeyframe(1, duration: 0.07)
+            SpringKeyframe(1.04, duration: 0.15)
+            SpringKeyframe(1, duration: 0.5, spring: .bouncy)
         }
     }
 
@@ -123,6 +130,122 @@ struct TaskRow: View {
     }
 
     private func act(_ state: ItemState) {
+        if state == .done {
+            celebrations.done(record, at: tickCenter, plan: plan, reduceMotion: reduceMotion)
+            cheers += 1
+            glowing = true
+            Task {
+                // Where the row stays, as in the agenda's day sheet.
+                try? await Task.sleep(for: .seconds(3))
+                withAnimation(.easeOut(duration: 0.5)) { glowing = false }
+            }
+        }
         Task { await plan.set(record, to: state) }
+    }
+}
+
+/// Behind a row just done: it lights up green, a shine sweeps across, and it stays tinted.
+private struct RowGlow: View {
+    @State private var lit = false
+
+    var body: some View {
+        ZStack {
+            Color(.secondarySystemGroupedBackground)
+            Color.kounOK.opacity(lit ? 0.14 : 0.32)
+            GeometryReader { proxy in
+                LinearGradient(colors: [.clear, .white.opacity(0.55), .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: proxy.size.width * 0.35)
+                    .rotationEffect(.degrees(12))
+                    .offset(x: lit ? proxy.size.width * 1.1 : -proxy.size.width * 0.45)
+                    .blendMode(.plusLighter)
+            }
+            .clipped()
+        }
+        .onAppear {
+            withAnimation(.easeInOut(duration: 0.65).delay(0.12)) { lit = true }
+        }
+    }
+}
+
+/// The round tick. Done: it fills green with a bounce and its check draws itself.
+private struct Tick: View {
+    let state: ItemState
+    /// Changes each time the user marks it done: plays the bounce.
+    let cheers: Int
+
+    var body: some View {
+        let done = state == .done
+        ZStack {
+            Circle()
+                .strokeBorder(Color.secondary.opacity(done ? 0 : 0.55), lineWidth: 1.5)
+            Circle()
+                .fill(Color.kounOK)
+                .scaleEffect(done ? 1 : 0.2)
+                .opacity(done ? 1 : 0)
+                .animation(.spring(response: 0.3, dampingFraction: 0.55), value: done)
+            CheckShape()
+                .trim(from: 0, to: done ? 1 : 0)
+                .stroke(.white, style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
+                .padding(6.5)
+                .animation(done ? .easeOut(duration: 0.22).delay(0.12) : .easeIn(duration: 0.1), value: done)
+            if state == .cancelled {
+                Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 24, height: 24)
+        .keyframeAnimator(initialValue: Bounce(), trigger: cheers) { content, bounce in
+            content
+                .scaleEffect(bounce.scale)
+                .rotationEffect(.degrees(bounce.angle))
+        } keyframes: { _ in
+            KeyframeTrack(\.scale) {
+                CubicKeyframe(0.7, duration: 0.08)
+                SpringKeyframe(1.55, duration: 0.16)
+                SpringKeyframe(1, duration: 0.6, spring: .bouncy(extraBounce: 0.25))
+            }
+            KeyframeTrack(\.angle) {
+                CubicKeyframe(0, duration: 0.08)
+                CubicKeyframe(-14, duration: 0.12)
+                SpringKeyframe(0, duration: 0.5, spring: .bouncy)
+            }
+        }
+    }
+}
+
+private struct Bounce {
+    var scale = 1.0
+    var angle = 0.0
+}
+
+private struct CheckShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.midY + rect.height * 0.05))
+        path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.38, y: rect.maxY - rect.height * 0.08))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.1))
+        return path
+    }
+}
+
+/// The title, struck through once closed. When it gets done, the line runs across it from left to right.
+private struct StruckTitle: View {
+    let title: String
+    let state: ItemState
+
+    var body: some View {
+        let open = state == .active
+        Text(title)
+            .foregroundStyle(open ? .primary : .secondary)
+            .overlay(alignment: .leading) {
+                // The same text, struck through, revealed from the left.
+                Text(title)
+                    .strikethrough(true, color: state == .done ? .kounOK : .secondary)
+                    .foregroundStyle(open ? .primary : .secondary)
+                    .mask(alignment: .leading) {
+                        Rectangle().scaleEffect(x: open ? 0 : 1, anchor: .leading)
+                    }
+                    .accessibilityHidden(true)
+            }
+            .animation(open ? .easeOut(duration: 0.15) : .easeInOut(duration: 0.4).delay(0.12), value: open)
     }
 }

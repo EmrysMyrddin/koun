@@ -7,6 +7,10 @@ struct ItemCard: View {
     let changes: [ItemChange]
     let today: Day
     @Environment(PlanStore.self) private var plan
+    @Environment(Celebrations.self) private var celebrations
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The "Fait" button's centre on screen, where the confetti comes from.
+    @State private var doneCenter: CGPoint = .zero
 
     private var item: ItemContent { record.item }
 
@@ -54,6 +58,10 @@ struct ItemCard: View {
                 if state == .active {
                     Button { act(.done) } label: { Label("Fait", systemImage: "checkmark") }
                         .tint(.kounOK)
+                        .onGeometryChange(for: CGPoint.self) {
+                            let frame = $0.frame(in: .global)
+                            return CGPoint(x: frame.midX, y: frame.midY)
+                        } action: { doneCenter = $0 }
                     Button { act(.cancelled) } label: { Label("Annuler", systemImage: "xmark") }
                         .tint(.secondary)
                 } else {
@@ -97,6 +105,7 @@ struct ItemCard: View {
     }
 
     private func act(_ state: ItemState) {
+        if state == .done { celebrations.done(record, at: doneCenter, plan: plan, reduceMotion: reduceMotion) }
         Task { await plan.set(record, to: state) }
     }
 }

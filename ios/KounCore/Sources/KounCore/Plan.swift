@@ -6,19 +6,19 @@ public struct NowPlan: Codable, Hashable, Sendable {
     public let date: Day
     public let time: String
     /// Open questions of the reviewer, oldest first.
-    public let questions: [Question]
-    public let overdue: [ItemRecord]
-    public let today: [ItemRecord]
+    public internal(set) var questions: [Question]
+    public internal(set) var overdue: [ItemRecord]
+    public internal(set) var today: [ItemRecord]
     /// From tomorrow to `upcomingUntil` included.
-    public let upcoming: [ItemRecord]
-    public let upcomingUntil: Day
-    public let importantLater: [ItemRecord]
+    public internal(set) var upcoming: [ItemRecord]
+    public internal(set) var upcomingUntil: Day
+    public internal(set) var importantLater: [ItemRecord]
     /// Other items after `upcomingUntil`, which the agenda shows.
-    public let laterCount: Int
-    public let undated: [ItemRecord]
-    public let agents: [ItemRecord]
+    public internal(set) var laterCount: Int
+    public internal(set) var undated: [ItemRecord]
+    public internal(set) var agents: [ItemRecord]
     /// Most recent first.
-    public let doneToday: [Completion]
+    public internal(set) var doneToday: [Completion]
 
     /// Nothing open at all.
     public var isEmpty: Bool {
@@ -29,6 +29,55 @@ public struct NowPlan: Codable, Hashable, Sendable {
     /// Every item shown, for lookups.
     public var records: [ItemRecord] {
         overdue + today + upcoming + importantLater + undated + agents + doneToday.map(\.record)
+    }
+}
+
+extension NowPlan {
+    /// The plan once the user sets `record` to `state`, without waiting for the server: done goes to
+    /// "Fait aujourd'hui", cancelled goes away, reopened goes back to its group. The server's next answer
+    /// replaces it.
+    public func setting(_ record: ItemRecord, to state: ItemState, at date: Date = .now) -> NowPlan {
+        var plan = self
+        let id = record.id
+        for keyPath in [\NowPlan.overdue, \.today, \.upcoming, \.importantLater, \.undated, \.agents] {
+            plan[keyPath: keyPath].removeAll { $0.id == id }
+        }
+        plan.doneToday.removeAll { $0.id == id }
+        let changed = record.with(state: state)
+        switch state {
+        case .done: plan.doneToday.insert(Completion(record: changed, completedBy: .user, completedAt: date), at: 0)
+        case .active: plan.place(changed)
+        case .cancelled: break
+        }
+        return plan
+    }
+
+    /// Into its group, as the server sorts them (`server/src/now.rs`): by day, then time, then age.
+    private mutating func place(_ record: ItemRecord) {
+        let keyPath: WritableKeyPath<NowPlan, [ItemRecord]>
+        if record.kind == .complex {
+            keyPath = \.agents
+        } else if let due = record.dueDate {
+            if due < date {
+                keyPath = \.overdue
+            } else if due == date {
+                keyPath = \.today
+            } else if due <= upcomingUntil {
+                keyPath = \.upcoming
+            } else if record.item.isImportant {
+                keyPath = \.importantLater
+            } else {
+                laterCount += 1
+                return
+            }
+        } else if record.kind == .todo {
+            keyPath = \.undated
+        } else {
+            return
+        }
+        let key = { (r: ItemRecord) in (r.dueDate ?? Day(year: 9999, month: 12, day: 31), r.dueTime ?? "", r.id) }
+        let index = self[keyPath: keyPath].firstIndex { key($0) > key(record) } ?? self[keyPath: keyPath].count
+        self[keyPath: keyPath].insert(record, at: index)
     }
 }
 
@@ -47,6 +96,12 @@ public struct Completion: Codable, Hashable, Sendable, Identifiable {
     public let completedAt: Date
 
     public var id: Int { record.id }
+
+    init(record: ItemRecord, completedBy: Actor, completedAt: Date) {
+        self.record = record
+        self.completedBy = completedBy
+        self.completedAt = completedAt
+    }
 
     private enum CodingKeys: String, CodingKey {
         case completedBy, completedAt

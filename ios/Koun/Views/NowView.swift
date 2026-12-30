@@ -137,8 +137,20 @@ struct NowView: View {
         }
     }
 
+    /// Nothing left for today, and something for today was done.
+    private func allDone(_ now: NowPlan) -> Bool {
+        now.today.isEmpty && now.doneToday.contains { $0.record.dueDate == now.date }
+    }
+
     private func summary(_ now: NowPlan) -> String {
-        var parts = [now.today.isEmpty ? "Rien de prévu aujourd'hui" : "\(French.count(now.today.count, "chose")) aujourd'hui"]
+        let first = if !now.today.isEmpty {
+            "\(French.count(now.today.count, "chose")) aujourd'hui"
+        } else if allDone(now) {
+            "Tout est fait pour aujourd'hui"
+        } else {
+            "Rien de prévu aujourd'hui"
+        }
+        var parts = [first]
         if !now.overdue.isEmpty { parts.append("\(now.overdue.count) en retard") }
         if !now.doneToday.isEmpty { parts.append(French.count(now.doneToday.count, "faite")) }
         return parts.joined(separator: " · ")
@@ -151,7 +163,14 @@ struct NowView: View {
         let line = Timing.nowLineIndex(ordered, clock: clock)
         Section("Aujourd'hui") {
             if ordered.isEmpty {
-                Text("Rien de prévu aujourd'hui.").foregroundStyle(.secondary)
+                if allDone(now) {
+                    Label("Tout est fait pour aujourd'hui. Bravo !", systemImage: "checkmark.seal.fill")
+                        .labelStyle(Tinted(tint: .kounOK))
+                        .foregroundStyle(Color.kounOK)
+                        .transition(.scale(scale: 0.8).combined(with: .opacity))
+                } else {
+                    Text("Rien de prévu aujourd'hui.").foregroundStyle(.secondary)
+                }
             }
             ForEach(Array(ordered.enumerated()), id: \.element.id) { index, record in
                 if line == index { NowLine(time: clock.time) }
