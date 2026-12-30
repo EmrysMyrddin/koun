@@ -903,6 +903,9 @@ details.disclosure[open] > summary .chev { transform: rotate(90deg); }
 .tick .icon { width: .9rem; height: .9rem; stroke-width: 3; }
 .tick:hover { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
 .tick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tick.agent { border-color: color-mix(in srgb, var(--kind) 50%, transparent); background: color-mix(in srgb, var(--kind) 12%, transparent); color: var(--kind); cursor: default; }
+.tick.agent .icon { stroke-width: 2; }
+.tick.agent.working .icon { animation: pulse 1.6s ease-in-out infinite; }
 
 .task-main { min-width: 0; }
 .task-title { display: block; font-weight: 550; line-height: 1.35; }

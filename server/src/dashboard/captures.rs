@@ -400,7 +400,9 @@ fn item_card(record: &ItemRecord, changes: &[&ItemChange], clock: &Clock) -> Htm
                     }
                     div class="item-actions" {
                         @if active {
-                            (post_button(&format!("/items/{id}/complete"), "btn btn-sm btn-done", "Fait", html! { (icon("check")) "Fait" }))
+                            @if record.kind != ItemKind::Complex {
+                                (post_button(&format!("/items/{id}/complete"), "btn btn-sm btn-done", "Fait", html! { (icon("check")) "Fait" }))
+                            }
                             (post_button(&format!("/items/{id}/cancel"), "btn btn-sm btn-cancel", "Annuler", html! { (icon("x")) "Annuler" }))
                         } @else {
                             (post_button(&format!("/items/{id}/reopen"), "btn btn-sm", "Rouvrir", html! { (icon("undo")) "Rouvrir" }))

@@ -365,7 +365,13 @@ fn task_line(record: &ItemRecord, details: &[String], when: When) -> Html {
     let id = record.id;
     html! {
         li class=(class) {
-            @if active {
+            @if active && record.kind == ItemKind::Complex {
+                // The agent says when it is done.
+                span class=(if record.task_ref.is_some() { "tick agent working" } else { "tick agent" })
+                    title=(if record.task_ref.is_some() { "Un agent s'en occupe" } else { "En attente d'un agent" }) {
+                    (icon("agent"))
+                }
+            } @else if active {
                 (post_button(&format!("/items/{id}/complete"), "tick", "Fait", icon("check")))
             } @else {
                 span class="tick" { (icon("check")) }

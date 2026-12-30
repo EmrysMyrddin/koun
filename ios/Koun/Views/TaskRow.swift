@@ -2,7 +2,8 @@ import KounCore
 import SwiftUI
 
 /// One line of a task list: tick, title, kind and details, and when. Swipe right for done, left to cancel
-/// (or reopen once closed); a tap opens the message it comes from.
+/// (or reopen once closed); a tap opens the message it comes from. An agent's task has no tick: the agent
+/// says when it is done, and the user can only cancel it.
 struct TaskRow: View {
     let record: ItemRecord
     var when: When?
@@ -21,6 +22,7 @@ struct TaskRow: View {
 
     private var state: ItemState { plan.state(of: record) }
     private var isActive: Bool { state == .active }
+    private var isAgent: Bool { record.kind == .complex }
 
     var body: some View {
         Group {
@@ -31,7 +33,7 @@ struct TaskRow: View {
             }
         }
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
-            if isActive {
+            if isActive, !isAgent {
                 Button { act(.done) } label: { Label("Fait", systemImage: "checkmark") }
                     .tint(.kounOK)
             }
@@ -48,7 +50,9 @@ struct TaskRow: View {
         .listRowBackground(glowing ? RowGlow() : nil)
         .contextMenu {
             if isActive {
-                Button { act(.done) } label: { Label("Fait", systemImage: "checkmark") }
+                if !isAgent {
+                    Button { act(.done) } label: { Label("Fait", systemImage: "checkmark") }
+                }
                 Button { act(.cancelled) } label: { Label("Annuler", systemImage: "xmark") }
             } else {
                 Button { act(.active) } label: { Label("Rouvrir", systemImage: "arrow.uturn.backward") }
@@ -58,18 +62,23 @@ struct TaskRow: View {
 
     private var content: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Button {
-                act(isActive ? .done : .active)
-            } label: {
-                Tick(state: state, cheers: cheers)
+            if isAgent, isActive {
+                AgentBadge(working: record.taskRef != nil)
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
-                    .onGeometryChange(for: CGPoint.self) {
-                        let frame = $0.frame(in: .global)
-                        return CGPoint(x: frame.midX, y: frame.midY)
-                    } action: { tickCenter = $0 }
+            } else {
+                Button {
+                    act(isActive ? .done : .active)
+                } label: {
+                    Tick(state: state, cheers: cheers)
+                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+                        .onGeometryChange(for: CGPoint.self) {
+                            let frame = $0.frame(in: .global)
+                            return CGPoint(x: frame.midX, y: frame.midY)
+                        } action: { tickCenter = $0 }
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(isActive ? "Fait" : "Rouvrir")
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(isActive ? "Fait" : "Rouvrir")
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -209,6 +218,23 @@ private struct Tick: View {
                 SpringKeyframe(0, duration: 0.5, spring: .bouncy)
             }
         }
+    }
+}
+
+/// In place of the tick for an agent's task: it pulses while the agent works on it.
+private struct AgentBadge: View {
+    let working: Bool
+
+    var body: some View {
+        let tint = ItemKind.complex.color
+        Image(systemName: ItemKind.complex.symbol)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(tint)
+            .symbolEffect(.pulse, options: .repeating, isActive: working)
+            .frame(width: 24, height: 24)
+            .background(tint.opacity(0.12), in: Circle())
+            .overlay(Circle().strokeBorder(tint.opacity(0.5), lineWidth: 1.5))
+            .accessibilityLabel(working ? "Un agent s'en occupe" : "En attente d'un agent")
     }
 }
 

@@ -56,12 +56,15 @@ struct ItemCard: View {
             .font(.subheadline)
             HStack {
                 if state == .active {
-                    Button { act(.done) } label: { Label("Fait", systemImage: "checkmark") }
-                        .tint(.kounOK)
-                        .onGeometryChange(for: CGPoint.self) {
-                            let frame = $0.frame(in: .global)
-                            return CGPoint(x: frame.midX, y: frame.midY)
-                        } action: { doneCenter = $0 }
+                    // An agent's task: the agent says when it is done.
+                    if record.kind != .complex {
+                        Button { act(.done) } label: { Label("Fait", systemImage: "checkmark") }
+                            .tint(.kounOK)
+                            .onGeometryChange(for: CGPoint.self) {
+                                let frame = $0.frame(in: .global)
+                                return CGPoint(x: frame.midX, y: frame.midY)
+                            } action: { doneCenter = $0 }
+                    }
                     Button { act(.cancelled) } label: { Label("Annuler", systemImage: "xmark") }
                         .tint(.secondary)
                 } else {
