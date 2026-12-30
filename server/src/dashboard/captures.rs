@@ -227,7 +227,12 @@ fn detail_content(detail: &Detail, clock: &Clock) -> Html {
                 p class="callout-body small" { (capture.error.as_deref().unwrap_or("Erreur inconnue")) }
                 div class="callout-actions" {
                     (post_button(&format!("/captures/{}/retry", capture.id), "btn btn-primary", "Relancer", html! { (icon("refresh")) "Relancer" }))
-                    span class="hint" { "L'audio est conservé : rien n'est perdu." }
+                    @let delete = format!("/captures/{}/delete", capture.id);
+                    form class="inline" method="post" action=(delete) hx-post=(delete) hx-swap="none" hx-disabled-elt="find button"
+                        hx-confirm="Supprimer ce message et son audio ? Ce n'est pas réversible." {
+                        button class="btn btn-cancel" type="submit" { (icon("trash")) "Supprimer" }
+                    }
+                    span class="hint" { "Relancer garde l'audio. Supprimer, si le message ne contient rien d'utile." }
                 }
             }
         }

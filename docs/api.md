@@ -19,7 +19,7 @@ own task while it is active (the user may have reopened it to have it done again
 |---|---|
 | 400 | Invalid request (message says why: missing field, bad date…) |
 | 401 | Missing or wrong key |
-| 403 | The agent key on a dashboard page |
+| 403 | The agent key on a dashboard page, or on a request only the user may make |
 | 404 | Unknown capture or item |
 | 409 | Conflict: an item the user changed, touched by an agent; an answer to a capture without an open question |
 | 413 | Upload too large (> 50 MB) |
@@ -34,6 +34,7 @@ own task while it is active (the user may have reopened it to have it done again
 | `GET /api/captures/{id}` | | `CaptureDetail` |
 | `GET /api/captures/{id}/audio` | | the audio file; supports HTTP range requests |
 | `POST /api/captures/{id}/retry` | | `202`: transcribe and classify again from scratch |
+| `DELETE /api/captures/{id}` | | `204`: deletes a capture whose processing failed, with its audio and history (`409` for any other capture, `403` with the agent key) |
 | `POST /api/captures/{id}/question` | `{"question": null}` | `204`: clears the question |
 | `POST /api/captures/{id}/answer` | `{"answer": "le 8"}` | `204`: answers the open question, see below |
 | `POST /api/captures/{id}/items` | `{"item": Item, "reason": "…"}` | `201`, `{"id": 42}` |

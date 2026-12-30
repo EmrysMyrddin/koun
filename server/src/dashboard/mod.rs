@@ -218,6 +218,15 @@ pub async fn retry(State(state): State<AppState>, headers: HeaderMap, Path(id): 
     Ok(after_form(&headers, &format!("/captures/{id}")))
 }
 
+pub async fn delete(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> Result<Response, AppError> {
+    actions::delete_failed_capture(&state, id.hyphenated()).await?;
+    // Its page is gone: back to the list.
+    if headers.contains_key("hx-request") {
+        return Ok((StatusCode::NO_CONTENT, [("hx-redirect", "/captures")]).into_response());
+    }
+    Ok(Redirect::to("/captures").into_response())
+}
+
 pub async fn clear_question(
     State(state): State<AppState>,
     headers: HeaderMap,

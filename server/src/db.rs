@@ -395,6 +395,15 @@ pub async fn requeue_interrupted(pool: &SqlitePool) -> sqlx::Result<u64> {
     Ok(result.rows_affected())
 }
 
+/// Deletes a capture whose processing failed, with its history. Returns `false` if there is no failed
+/// capture with this id.
+pub async fn delete_failed(executor: impl SqliteExecutor<'_>, id: Hyphenated) -> sqlx::Result<bool> {
+    let result = sqlx::query!("DELETE FROM captures WHERE id = ? AND status = ?", id, CaptureStatus::Failed)
+        .execute(executor)
+        .await?;
+    Ok(result.rows_affected() == 1)
+}
+
 /// Puts a capture back in the queue from scratch: transcript, items and review are recomputed.
 /// Returns `false` if the capture does not exist.
 pub async fn requeue(conn: &mut SqliteConnection, id: Hyphenated) -> sqlx::Result<bool> {

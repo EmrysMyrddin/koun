@@ -208,6 +208,19 @@ pub async fn get_capture(
 }
 
 /// Transcribes and classifies the capture again, replacing its previous items.
+/// Only the user deletes, and only a capture whose processing failed.
+pub async fn delete_capture(
+    State(state): State<AppState>,
+    Extension(actor): Extension<Actor>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, AppError> {
+    if actor != Actor::User {
+        return Err(AppError::Forbidden("only the user deletes a capture".into()));
+    }
+    actions::delete_failed_capture(&state, parse_id(&id)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn retry_capture(State(state): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, AppError> {
     actions::requeue_capture(&state, parse_id(&id)?).await?;
     Ok(StatusCode::ACCEPTED)

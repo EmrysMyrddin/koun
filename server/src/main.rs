@@ -85,7 +85,7 @@ async fn main() -> anyhow::Result<()> {
 
     let api = Router::new()
         .route("/captures", get(api::list_captures).post(api::create_capture))
-        .route("/captures/{id}", get(api::get_capture))
+        .route("/captures/{id}", get(api::get_capture).delete(api::delete_capture))
         .route("/captures/{id}/audio", get(api::get_audio))
         .route("/captures/{id}/retry", post(api::retry_capture))
         .route("/captures/{id}/items", post(api::create_item))
@@ -109,6 +109,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/captures", get(dashboard::captures))
         .route("/captures/{id}", get(dashboard::capture))
         .route("/captures/{id}/retry", post(dashboard::retry))
+        .route("/captures/{id}/delete", post(dashboard::delete))
         .route("/captures/{id}/question/clear", post(dashboard::clear_question))
         .route("/captures/{id}/answer", post(dashboard::answer))
         .route("/items/{id}/{action}", post(dashboard::item_action))

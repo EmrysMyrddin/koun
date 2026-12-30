@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM captures WHERE id = ? AND status = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "c97ea56cc6617bfeaaa7be94e151cc0e7b8b7a092fc75419e2b60db5e8463e4c"
+}

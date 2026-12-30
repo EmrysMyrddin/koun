@@ -12,6 +12,8 @@ pub enum AppError {
     #[error("{0}")]
     BadRequest(String),
     #[error("{0}")]
+    Forbidden(String),
+    #[error("{0}")]
     Conflict(String),
     #[error(transparent)]
     Db(#[from] sqlx::Error),
@@ -36,6 +38,7 @@ impl IntoResponse for AppError {
         let status = match &self {
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
+            Self::Forbidden(_) => StatusCode::FORBIDDEN,
             Self::Conflict(_) => StatusCode::CONFLICT,
             Self::Db(_) | Self::Io(_) | Self::Internal(_) => {
                 tracing::error!(error = %format!("{self:#}"), "internal error");

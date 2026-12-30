@@ -159,6 +159,25 @@ async fn record_answer(conn: &mut SqliteConnection, capture_id: Hyphenated, answ
     Ok(())
 }
 
+/// Deletes a capture whose processing failed (an empty recording…), with its audio. The others keep what
+/// was made of them, and cannot be deleted.
+pub async fn delete_failed_capture(state: &AppState, id: Hyphenated) -> Result<(), AppError> {
+    let capture = db::find_capture(&state.pool, id).await?.ok_or(AppError::NotFound)?;
+    if !db::delete_failed(&state.pool, id).await? {
+        return Err(AppError::Conflict("only a capture whose processing failed can be deleted".into()));
+    }
+    let audio = state.config.audio_dir().join(&capture.audio_file);
+    match tokio::fs::remove_file(&audio).await {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            tracing::warn!(capture = %id, error = %error, "could not remove the audio of a deleted capture");
+        }
+        _ => {}
+    }
+    tracing::info!(capture = %id, "failed capture deleted");
+    state.notify(Change::Capture { id });
+    Ok(())
+}
+
 /// Transcribes and classifies the capture again, dropping its items and their vault files.
 pub async fn requeue_capture(state: &AppState, id: Hyphenated) -> Result<(), AppError> {
     let mut tx = state.pool.begin().await?;
@@ -227,5 +246,29 @@ mod tests {
         let answers = db::list_answers(&mut *conn, id).await.unwrap();
         assert_eq!(answers.len(), 1);
         assert_eq!((answers[0].question.as_str(), answers[0].answer.as_str()), ("Le 1er ou le 8 ?", "le 8"));
+    }
+
+    #[tokio::test]
+    async fn only_a_failed_capture_is_deleted_with_its_history() {
+        let pool = db::test_pool().await;
+        let id = uuid::Uuid::new_v4().hyphenated();
+        let new = NewCapture {
+            id,
+            recorded_at: Utc::now().fixed_offset(),
+            audio_file: "a.m4a".into(),
+            audio_mime: "audio/mp4".into(),
+        };
+        db::insert_capture(&pool, &new).await.unwrap();
+        db::add_event(&pool, id, EventKind::Received, "Reçu", None).await.unwrap();
+
+        assert!(!db::delete_failed(&pool, id).await.unwrap(), "still to process");
+        db::set_status(&pool, id, CaptureStatus::Failed).await.unwrap();
+        assert!(db::delete_failed(&pool, id).await.unwrap());
+        assert!(db::find_capture(&pool, id).await.unwrap().is_none());
+        let events = sqlx::query_scalar!("SELECT COUNT(*) FROM capture_events WHERE capture_id = ?", id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(events, 0);
     }
 }
