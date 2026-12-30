@@ -97,6 +97,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/items/{id}/cancel", post(api::cancel_item))
         .route("/items/{id}/reopen", post(api::reopen_item))
         .route("/reviews/run", post(api::run_review))
+        .route("/reviewer", get(api::reviewer_status))
         .route("/reviews/{id}", get(api::get_review))
         .route("/now", get(api::now))
         .route("/events", get(events::stream))

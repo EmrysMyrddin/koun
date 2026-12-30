@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use axum::{
     Extension, Json,
     body::Body,
@@ -155,8 +157,31 @@ pub async fn create_capture(
     Ok((status, Json(capture)))
 }
 
-pub async fn list_captures(State(state): State<AppState>) -> Result<Json<Vec<Capture>>, AppError> {
-    Ok(Json(db::list_captures(&state.pool, 200).await?))
+#[derive(Serialize)]
+pub struct CaptureEntry {
+    #[serde(flatten)]
+    capture: Capture,
+    items: Vec<ItemRecord>,
+}
+
+/// The latest captures, most recent first, each with its items.
+pub async fn list_captures(State(state): State<AppState>) -> Result<Json<Vec<CaptureEntry>>, AppError> {
+    let captures = db::list_captures(&state.pool, 200).await?;
+    let ids: Vec<Hyphenated> = captures.iter().map(|capture| capture.id).collect();
+    let mut by_capture: HashMap<Hyphenated, Vec<ItemRecord>> = HashMap::new();
+    for record in items::list_for_captures(&state.pool, &ids).await? {
+        if let Some(capture_id) = record.capture_id {
+            by_capture.entry(capture_id).or_default().push(record);
+        }
+    }
+    let entries = captures
+        .into_iter()
+        .map(|capture| {
+            let items = by_capture.remove(&capture.id).unwrap_or_default();
+            CaptureEntry { capture, items }
+        })
+        .collect();
+    Ok(Json(entries))
 }
 
 #[derive(Serialize)]
@@ -321,6 +346,27 @@ pub async fn list_items(
 
 pub async fn get_review(State(state): State<AppState>, Path(id): Path<i64>) -> Result<Json<ReviewBatch>, AppError> {
     Ok(Json(review::load_batch(&state, id).await?))
+}
+
+#[derive(Serialize)]
+pub struct ReviewerStatus {
+    /// Whether a reviewer is configured at all.
+    enabled: bool,
+    /// Captures waiting for the next batch.
+    waiting: usize,
+    /// Whether a batch is being reviewed right now.
+    running: bool,
+    interval_minutes: u64,
+}
+
+pub async fn reviewer_status(State(state): State<AppState>) -> Result<Json<ReviewerStatus>, AppError> {
+    let enabled = state.reviewer.is_enabled();
+    Ok(Json(ReviewerStatus {
+        enabled,
+        waiting: if enabled { db::list_unreviewed(&state.pool).await?.len() } else { 0 },
+        running: enabled && review::is_running(&state.pool).await?,
+        interval_minutes: state.config.review.interval.as_secs() / 60,
+    }))
 }
 
 /// Reviews the pending captures now instead of waiting for the next batch.

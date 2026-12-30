@@ -29,7 +29,7 @@ Once the user changed an item, changes by agents are refused with `409`.
 | Request | Body | Response |
 |---|---|---|
 | `POST /api/captures` | multipart, see below | `201` created / `200` already known, `Capture` |
-| `GET /api/captures` | | `[Capture]`, newest first, at most 200 |
+| `GET /api/captures` | | `[Capture]`, newest first, at most 200, each with its `items` (`[ItemRecord]`) |
 | `GET /api/captures/{id}` | | `CaptureDetail` |
 | `GET /api/captures/{id}/audio` | | the audio file; supports HTTP range requests |
 | `POST /api/captures/{id}/retry` | | `202`: transcribe and classify again from scratch |
@@ -42,6 +42,7 @@ Once the user changed an item, changes by agents are refused with `409`.
 | `POST /api/items/{id}/cancel` | `{"reason": null}` | `ItemRecord` |
 | `POST /api/items/{id}/reopen` | `{"reason": null}` | `ItemRecord` |
 | `POST /api/reviews/run` | | `202`: review pending captures now instead of waiting |
+| `GET /api/reviewer` | | `{"enabled": true, "waiting": 2, "running": false, "interval_minutes": 30}`: whether a reviewer is set up, how many captures wait for it, and whether it is reviewing now |
 | `GET /api/reviews/{id}` | | `ReviewBatch`: a review with its captures and their items |
 | `GET /api/now` | | `Now`: what is left to do, see below |
 | `GET /api/events` | | live updates (server-sent events), see below |
