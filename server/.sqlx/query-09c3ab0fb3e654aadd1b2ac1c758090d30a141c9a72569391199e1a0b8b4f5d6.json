@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE items SET task_ref = CASE WHEN task_cancel_pending THEN task_ref END, task_cancel_pending = FALSE\n         WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "09c3ab0fb3e654aadd1b2ac1c758090d30a141c9a72569391199e1a0b8b4f5d6"
+}

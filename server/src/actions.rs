@@ -10,7 +10,7 @@ use crate::{
     db::{self, CaptureStatus, EventKind},
     error::AppError,
     events::Change,
-    items::{self, Actor, ItemRecord, ItemState},
+    items::{self, Actor, ItemKind, ItemRecord, ItemState},
     vault,
 };
 
@@ -93,11 +93,23 @@ pub async fn set_item_state(
     reason: Option<&str>,
 ) -> Result<ItemRecord, AppError> {
     let mut tx = state.pool.begin().await?;
+    let before = items::find(&mut *tx, id).await?.ok_or(AppError::NotFound)?.state;
     let record = items::set_state(&mut tx, id, item_state, actor, reason).await?;
+    // An agent task closed by someone else: the agent stops. Reopened: it gets it back.
+    let task_changed = record.kind == ItemKind::Complex && actor != Actor::Agent && before != record.state;
+    if task_changed {
+        match record.state {
+            ItemState::Active => items::task_reopened(&mut *tx, id).await?,
+            ItemState::Done | ItemState::Cancelled => items::request_task_cancel(&mut *tx, id).await?,
+        }
+    }
     if let Some(capture_id) = record.capture_id {
         db::refresh_status(&mut tx, capture_id).await?;
     }
     tx.commit().await?;
+    if task_changed {
+        state.wake_tasks.notify_one();
+    }
     item_changed(state, id, record.capture_id).await;
     Ok(record)
 }

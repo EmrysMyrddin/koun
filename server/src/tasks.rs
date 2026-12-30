@@ -1,6 +1,7 @@
 //! Hands the tasks for agents (complex items, created by the reviewer) to a task runner. The agent
-//! reports back through koun's API with its own key. To plug in another runner, add a variant here and
-//! in [`TaskRunnerConfig`].
+//! reports back through koun's API with its own key. A task closed in koun by someone else (the user, the
+//! reviewer) is cancelled in the runner, which stops the agent. To plug in another runner, add a variant
+//! here and in [`TaskRunnerConfig`].
 
 use std::{sync::Arc, time::Duration};
 
@@ -48,15 +49,26 @@ impl TaskRunner {
             Self::Paperclip(paperclip) => paperclip.create_issue(title, brief).await,
         }
     }
+
+    /// Cancels the task `reference` gave, and stops its agent. A task already closed or gone is fine.
+    async fn cancel(&self, reference: &str) -> anyhow::Result<()> {
+        match self {
+            Self::None => Ok(()),
+            Self::Paperclip(paperclip) => paperclip.cancel_issue(reference).await,
+        }
+    }
 }
 
-/// Dispatches new tasks every minute, or right away when `wake` is notified.
+/// Dispatches new tasks and cancels the closed ones every minute, or right away when `wake` is notified.
 pub async fn run(state: AppState, wake: Arc<Notify>) {
     if !state.task_runner.is_enabled() {
         tracing::info!("no task runner configured, agent tasks stay in koun");
         return;
     }
     loop {
+        if let Err(error) = cancel_pending(&state).await {
+            tracing::warn!(error = %format!("{error:#}"), "could not cancel agent tasks");
+        }
         if let Err(error) = dispatch_pending(&state).await {
             tracing::warn!(error = %format!("{error:#}"), "could not dispatch agent tasks");
         }
@@ -79,6 +91,25 @@ async fn dispatch_pending(state: &AppState) -> anyhow::Result<()> {
         if let Some(capture) = &capture {
             let message = format!("Tâche confiée à {} ({reference}) : {}", state.task_runner.name(), task.title);
             db::add_event(&state.pool, capture.id, EventKind::Action, &message, None).await?;
+        }
+        state.notify(Change::Item { id: record.id, capture_id: record.capture_id });
+        if let Some(capture_id) = record.capture_id {
+            state.notify(Change::Capture { id: capture_id });
+        }
+    }
+    Ok(())
+}
+
+async fn cancel_pending(state: &AppState) -> anyhow::Result<()> {
+    for record in items::list_tasks_to_cancel(&state.pool).await? {
+        let Some(reference) = &record.task_ref else { continue };
+        // Stop at the first failure: the next round retries.
+        state.task_runner.cancel(reference).await?;
+        items::task_cancelled(&state.pool, record.id).await?;
+        tracing::info!(item = record.id, %reference, "agent task cancelled");
+        if let Some(capture_id) = record.capture_id {
+            let message = format!("Tâche annulée dans {} ({reference}) : {}", state.task_runner.name(), record.item.0.title());
+            db::add_event(&state.pool, capture_id, EventKind::Action, &message, None).await?;
         }
         state.notify(Change::Item { id: record.id, capture_id: record.capture_id });
         if let Some(capture_id) = record.capture_id {

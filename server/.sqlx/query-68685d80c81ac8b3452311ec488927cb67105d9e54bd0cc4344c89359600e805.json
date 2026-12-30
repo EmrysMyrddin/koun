@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT task_ref, task_cancel_pending AS \"pending: bool\" FROM items WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "task_ref",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "items",
+            "name": "task_ref"
+          }
+        }
+      },
+      {
+        "name": "pending: bool",
+        "ordinal": 1,
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "items",
+            "name": "task_cancel_pending"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "68685d80c81ac8b3452311ec488927cb67105d9e54bd0cc4344c89359600e805"
+}

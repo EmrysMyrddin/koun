@@ -44,7 +44,7 @@ pub struct AppState {
     pub wake_worker: Arc<Notify>,
     /// Reviews pending captures without waiting for the next batch.
     pub wake_reviews: Arc<Notify>,
-    /// Dispatches new agent tasks.
+    /// Dispatches new agent tasks, and cancels the ones closed in koun.
     pub wake_tasks: Arc<Notify>,
     /// Announces changes to the clients following `/api/events`.
     pub changes: broadcast::Sender<Change>,

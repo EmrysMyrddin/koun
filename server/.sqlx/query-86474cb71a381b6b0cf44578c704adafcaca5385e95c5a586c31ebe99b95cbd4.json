@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE items SET task_cancel_pending = TRUE WHERE id = ? AND task_ref IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "86474cb71a381b6b0cf44578c704adafcaca5385e95c5a586c31ebe99b95cbd4"
+}

@@ -12,7 +12,8 @@ to be shown as is. The examples use invented names.
 | `KOUN_AGENT_API_KEY` | `agent` | API only (the dashboard answers `403`) |
 
 Every change is recorded with the actor of the key used (see [architecture](architecture.md#items-history-and-locks)).
-Once the user changed an item, changes by agents are refused with `409`.
+Once the user changed an item, changes by agents are refused with `409`, except an agent closing its
+own task while it is active (the user may have reopened it to have it done again).
 
 | Status | Meaning |
 |---|---|

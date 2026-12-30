@@ -271,7 +271,12 @@ pub async fn set_state(
     actor: Actor,
     reason: Option<&str>,
 ) -> Result<ItemRecord, ItemError> {
-    let current = load_for_change(conn, id, actor).await?;
+    let current = find(&mut *conn, id).await?.ok_or(ItemError::NotFound)?;
+    // The agent reports on its task even once the user touched it, e.g. reopened it to have it done again.
+    let reporting = actor == Actor::Agent && current.kind == ItemKind::Complex && current.state == ItemState::Active;
+    if current.user_locked && actor != Actor::User && !reporting {
+        return Err(ItemError::LockedByUser);
+    }
     if current.state == state {
         return Ok(current);
     }
@@ -330,6 +335,60 @@ pub async fn set_task_ref(executor: impl SqliteExecutor<'_>, id: i64, task_ref: 
         .execute(executor)
         .await?;
     Ok(())
+}
+
+/// An agent task closed by someone other than the agent: its task in the runner is to be cancelled.
+pub async fn request_task_cancel(executor: impl SqliteExecutor<'_>, id: i64) -> sqlx::Result<()> {
+    sqlx::query!("UPDATE items SET task_cancel_pending = TRUE WHERE id = ? AND task_ref IS NOT NULL", id)
+        .execute(executor)
+        .await?;
+    Ok(())
+}
+
+/// An agent task reopened. Not cancelled in the runner yet: the agent carries on. Already cancelled
+/// there, or done by the agent: it is handed out again.
+pub async fn task_reopened(executor: impl SqliteExecutor<'_>, id: i64) -> sqlx::Result<()> {
+    sqlx::query!(
+        "UPDATE items SET task_ref = CASE WHEN task_cancel_pending THEN task_ref END, task_cancel_pending = FALSE
+         WHERE id = ?",
+        id
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+/// Cancelled in the runner. If it was reopened meanwhile, it is handed out again.
+pub async fn task_cancelled(executor: impl SqliteExecutor<'_>, id: i64) -> sqlx::Result<()> {
+    sqlx::query!(
+        "UPDATE items SET task_cancel_pending = FALSE, task_ref = CASE WHEN state = ? THEN NULL ELSE task_ref END
+         WHERE id = ?",
+        ItemState::Active,
+        id,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+pub async fn list_tasks_to_cancel(executor: impl SqliteExecutor<'_>) -> sqlx::Result<Vec<ItemRecord>> {
+    sqlx::query_as!(
+        ItemRecord,
+        r#"SELECT id AS "id!",
+                  capture_id AS "capture_id: Hyphenated",
+                  kind AS "kind: ItemKind",
+                  item AS "item: Json<Item>",
+                  doubt,
+                  state AS "state: ItemState",
+                  user_locked AS "user_locked: bool",
+                  vault_path, task_ref,
+                  due_date AS "due_date: NaiveDate", due_time,
+                  created_at AS "created_at: DateTime<Utc>",
+                  updated_at AS "updated_at: DateTime<Utc>"
+           FROM items WHERE task_cancel_pending AND task_ref IS NOT NULL ORDER BY id"#,
+    )
+    .fetch_all(executor)
+    .await
 }
 
 /// The items of several captures, by id.
@@ -453,4 +512,70 @@ pub async fn list_completed_since(executor: &mut SqliteConnection, since: DateTi
         completions.push(Completion { record, completed_by, completed_at });
     }
     Ok(completions)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{classify::Complex, db};
+
+    async fn ref_and_pending(conn: &mut SqliteConnection, id: i64) -> (Option<String>, bool) {
+        let row = sqlx::query!(r#"SELECT task_ref, task_cancel_pending AS "pending: bool" FROM items WHERE id = ?"#, id)
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+        (row.task_ref, row.pending)
+    }
+
+    #[tokio::test]
+    async fn a_task_closed_in_koun_is_cancelled_in_the_runner() {
+        let pool = db::test_pool().await;
+        let mut conn = pool.acquire().await.unwrap();
+        let task = Item::Complex(Complex {
+            excerpt: "x".into(),
+            title: "Trouver un cadeau".into(),
+            instructions: "…".into(),
+            doubt: None,
+        });
+        let id = create(&mut conn, None, &task, Actor::Reviewer, None).await.unwrap();
+        set_task_ref(&mut *conn, id, "KOU-7").await.unwrap();
+
+        // Closed by the user: to cancel. Reopened before it is: nothing to do, the agent carries on.
+        set_state(&mut conn, id, ItemState::Cancelled, Actor::User, None).await.unwrap();
+        request_task_cancel(&mut *conn, id).await.unwrap();
+        assert_eq!(list_tasks_to_cancel(&mut *conn).await.unwrap().len(), 1);
+        set_state(&mut conn, id, ItemState::Active, Actor::User, None).await.unwrap();
+        task_reopened(&mut *conn, id).await.unwrap();
+        assert_eq!(ref_and_pending(&mut conn, id).await, (Some("KOU-7".into()), false));
+        assert!(list_undispatched_tasks(&mut *conn).await.unwrap().is_empty());
+
+        // The agent may still report on it, though the user touched it.
+        set_state(&mut conn, id, ItemState::Done, Actor::Agent, None).await.unwrap();
+
+        // Reopened once the runner's task is closed: handed out again.
+        set_state(&mut conn, id, ItemState::Active, Actor::User, None).await.unwrap();
+        task_reopened(&mut *conn, id).await.unwrap();
+        assert_eq!(ref_and_pending(&mut conn, id).await, (None, false));
+        assert_eq!(list_undispatched_tasks(&mut *conn).await.unwrap().len(), 1);
+
+        // Cancelled in the runner after a reopening: handed out again too.
+        set_task_ref(&mut *conn, id, "KOU-8").await.unwrap();
+        set_state(&mut conn, id, ItemState::Cancelled, Actor::User, None).await.unwrap();
+        request_task_cancel(&mut *conn, id).await.unwrap();
+        set_state(&mut conn, id, ItemState::Active, Actor::User, None).await.unwrap();
+        task_cancelled(&mut *conn, id).await.unwrap();
+        assert_eq!(ref_and_pending(&mut conn, id).await, (None, false));
+
+        // Closed and cancelled in the runner: done with it.
+        set_task_ref(&mut *conn, id, "KOU-9").await.unwrap();
+        set_state(&mut conn, id, ItemState::Cancelled, Actor::User, None).await.unwrap();
+        request_task_cancel(&mut *conn, id).await.unwrap();
+        task_cancelled(&mut *conn, id).await.unwrap();
+        assert_eq!(ref_and_pending(&mut conn, id).await, (Some("KOU-9".into()), false));
+        assert!(list_tasks_to_cancel(&mut *conn).await.unwrap().is_empty());
+
+        // The agent cannot touch a closed task the user closed.
+        let refused = set_state(&mut conn, id, ItemState::Done, Actor::Agent, None).await;
+        assert!(matches!(refused, Err(ItemError::LockedByUser)));
+    }
 }

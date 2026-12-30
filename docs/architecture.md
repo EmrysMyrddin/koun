@@ -146,6 +146,13 @@ The agent reports back through koun's API with its own key: mark the item done o
 the user will read, ask the user a question, or add items (a reminder, a note with the draft it wrote…).
 Its changes appear as `agent` in the history. Its instructions are in `agent/AGENTS.md`.
 
+The user cannot mark an agent task done (the agent does), only cancel it. A task closed by anyone but the
+agent (the user, the reviewer) is cancelled in the runner by the same loop, which stops the agent: with
+Paperclip, the issue goes to `cancelled`, and Paperclip stops the agent's run. Until the runner confirms,
+the item keeps `task_cancel_pending` and the loop tries again every minute; an issue already closed or gone
+is left as it is. A task reopened before that is left to the agent; reopened after, it is handed out again
+as a new task.
+
 Like the reviewer, the task runner is an enum (`server/src/tasks.rs`) with one variant per system;
 adding another means adding a variant, and the compiler lists what to handle.
 
