@@ -77,7 +77,7 @@ container if the widget or intents need to read it.
 ### Capture list and detail
 
 - **List**: newest first. Local captures not yet confirmed appear with "En attente d'envoi" / "Envoi…".
-  Confirmed ones show the server status (labels in [api.md](api.md#capture)). Pull to refresh.
+  Confirmed ones show the server status (labels in [api.md](api.md#labels)). Pull to refresh.
 - **Detail**: audio player (local file, or `GET /api/captures/{id}/audio`), transcript, the reviewer's
   question if any, the items with their state, and the history of changes (who changed what and why —
   this is how the person verifies what the system did).
@@ -106,7 +106,8 @@ container if the widget or intents need to read it.
 
 ## Server API
 
-The full reference, with examples, is in [api.md](api.md). Phase 1 uses:
+The full reference is [`server/openapi.json`](../server/openapi.json), with the rules in [api.md](api.md).
+Phase 1 uses:
 
 - `POST /api/captures` — upload (multipart: `id`, `recorded_at`, `audio`); `201` new, `200` already known.
 - `GET /api/captures` and `GET /api/captures/{id}` — list and detail, with items and history.

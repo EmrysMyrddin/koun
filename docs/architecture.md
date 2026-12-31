@@ -193,6 +193,13 @@ to clients as server-sent events (`GET /api/events`, `server/src/events.rs`). Ev
 changed; clients reload it through the API. The streams end when the server stops, so they do not hold
 up a graceful shutdown.
 
+## API description
+
+`server/src/openapi.rs` declares the `/api` routes together with their description, and generates an
+OpenAPI document from it and from the Rust types (aide, schemars). The committed copy,
+`server/openapi.json`, is what the apps generate their clients from; a test fails when it is out of date
+(see [API](api.md)).
+
 ## Data
 
 Everything lives under `KOUN_DATA_DIR` (`data/` by default): `koun.db` (SQLite, WAL mode) and `audio/`.
