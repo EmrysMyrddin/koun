@@ -93,18 +93,14 @@ pub async fn create_capture(
     let mut recorded_at = None;
     let mut audio = None;
 
-    while let Some(field) = multipart
-        .next_field()
-        .await
-        .map_err(|e| AppError::BadRequest(e.to_string()))?
-    {
+    while let Some(field) = multipart.next_field().await? {
         match field.name() {
             Some("id") => {
-                let text = field.text().await.map_err(|e| AppError::BadRequest(e.to_string()))?;
+                let text = field.text().await?;
                 id = Some(parse_id(text.trim())?);
             }
             Some("recorded_at") => {
-                let text = field.text().await.map_err(|e| AppError::BadRequest(e.to_string()))?;
+                let text = field.text().await?;
                 let parsed = DateTime::<FixedOffset>::parse_from_rfc3339(text.trim()).map_err(|_| {
                     AppError::BadRequest("recorded_at must be RFC 3339, e.g. 2026-12-28T14:30:00+01:00".into())
                 })?;
@@ -116,7 +112,7 @@ pub async fn create_capture(
                     .and_then(AudioFormat::from_mime)
                     .or_else(|| field.file_name().and_then(AudioFormat::from_file_name))
                     .ok_or_else(|| AppError::BadRequest("unsupported audio format".into()))?;
-                let bytes = field.bytes().await.map_err(|e| AppError::BadRequest(e.to_string()))?;
+                let bytes = field.bytes().await?;
                 if bytes.is_empty() {
                     return Err(AppError::BadRequest("audio is empty".into()));
                 }
