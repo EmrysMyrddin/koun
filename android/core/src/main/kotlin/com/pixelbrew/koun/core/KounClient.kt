@@ -44,9 +44,10 @@ sealed class KounException(message: String) : Exception(message) {
     companion object {
         fun network(error: IOException): Network = Network(
             when (error) {
-                is UnknownHostException, is ConnectException -> "Serveur injoignable."
-                is SocketTimeoutException -> "Le serveur ne répond pas."
-                else -> "Pas de réponse du serveur."
+                is UnknownHostException -> "Serveur introuvable."
+                is ConnectException -> "Impossible de se connecter au serveur."
+                is SocketTimeoutException -> "La requête a expiré."
+                else -> "La connexion au serveur a été coupée."
             },
         )
     }
