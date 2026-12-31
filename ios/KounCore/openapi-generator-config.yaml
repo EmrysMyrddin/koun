@@ -1,0 +1,20 @@
+generate:
+  - types
+  - client
+accessModifier: internal
+namingStrategy: idiomatic
+additionalFileComments:
+  - "From server/openapi.json, by ios/KounCore/generate.sh."
+# Enums the app keeps open: a value a newer server adds decodes as `.unknown` instead of failing the
+# whole response. `Item` is decoded through `LenientItem` for the same reason.
+typeOverrides:
+  schemas:
+    Actor: KounCore.Actor
+    CaptureStatus: KounCore.CaptureStatus
+    ChangeAction: Swift.String
+    EventKind: Swift.String
+    Insistence: Swift.String
+    Item: KounCore.LenientItem
+    ItemKind: KounCore.ItemKind
+    ItemState: KounCore.ItemState
+    ReviewStatus: KounCore.ReviewStatus

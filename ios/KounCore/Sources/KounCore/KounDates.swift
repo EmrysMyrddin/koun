@@ -1,4 +1,5 @@
 import Foundation
+import OpenAPIRuntime
 
 public enum KounDates {
     /// RFC 3339 with the given UTC offset, without fractional seconds: `2026-12-28T23:30:00+01:00`.
@@ -78,6 +79,24 @@ public enum KounDates {
     }
 }
 
+/// Dates for the generated client: the runtime's ISO 8601 transcoder cannot read nanoseconds. Writes
+/// with the device's UTC offset, which the server needs for `recorded_at` ("demain", "vendredi"…).
+struct KounDateTranscoder: DateTranscoder {
+    var timeZone = TimeZone.current
+
+    func encode(_ date: Date) throws -> String {
+        KounDates.rfc3339(date, utcOffset: timeZone.secondsFromGMT(for: date))
+    }
+
+    func decode(_ string: String) throws -> Date {
+        guard let date = KounDates.parse(string) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Invalid date: \(string)"))
+        }
+        return date
+    }
+}
+
+/// For the app's caches, and the upload's answer, which the background session receives as raw data.
 public enum KounJSON {
     public static func decoder() -> JSONDecoder {
         let decoder = JSONDecoder()

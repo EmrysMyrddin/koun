@@ -1,7 +1,9 @@
 import Foundation
 
-// Types of the server API (docs/api.md). Enums keep unknown values instead of failing, so a server
-// that learns a new status or item type does not break the app.
+// Types of the server API (docs/api.md), mapped from the generated ones in Payloads.swift. Enums keep
+// unknown values instead of failing, so a server that learns a new status or item type does not break
+// the app. `Capture`, `ItemRecord` and `NowPlan` are also `Codable`, for the app's caches and the
+// upload's answer.
 
 public enum CaptureStatus: Hashable, Sendable, Codable {
     case received, transcribing, classifying, done, needsReview, failed
@@ -75,26 +77,13 @@ public struct Capture: Codable, Hashable, Sendable, Identifiable {
     public let items: [ItemRecord]?
 }
 
-public struct CaptureDetail: Decodable, Sendable {
+public struct CaptureDetail: Sendable {
     public let capture: Capture
     public let items: [ItemRecord]
     public let changes: [ItemChange]
     public let events: [CaptureEvent]
     /// The conversation with the reviewer, oldest first.
     public let messages: [CaptureMessage]
-
-    private enum CodingKeys: String, CodingKey {
-        case items, changes, events, messages
-    }
-
-    public init(from decoder: Decoder) throws {
-        capture = try Capture(from: decoder)
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        items = try container.decode([ItemRecord].self, forKey: .items)
-        changes = try container.decode([ItemChange].self, forKey: .changes)
-        events = try container.decode([CaptureEvent].self, forKey: .events)
-        messages = try container.decodeIfPresent([CaptureMessage].self, forKey: .messages) ?? []
-    }
 
     /// The user's last message, not answered yet: waiting for the review, or being read by `review`.
     public func isWaitingForReply(review: ReviewBatch?) -> Bool {
@@ -105,7 +94,7 @@ public struct CaptureDetail: Decodable, Sendable {
 }
 
 /// A message of the conversation on a capture: the user's, or the reviewer's (or an agent's) question or reply.
-public struct CaptureMessage: Decodable, Hashable, Sendable, Identifiable {
+public struct CaptureMessage: Hashable, Sendable, Identifiable {
     public let id: Int
     public let at: Date
     public let author: Actor
@@ -223,6 +212,25 @@ public struct ItemContent: Codable, Hashable, Sendable {
     /// complex
     public let instructions: String?
 
+    init(type: ItemKind, title: String?, excerpt: String?, doubt: String?, due: String? = nil, at: String? = nil,
+         insistence: String? = nil, date: String? = nil, time: String? = nil, durationMinutes: Int? = nil,
+         location: String? = nil, content: String? = nil, tags: [String]? = nil, instructions: String? = nil) {
+        self.type = type
+        self.title = title
+        self.excerpt = excerpt
+        self.doubt = doubt
+        self.due = due
+        self.at = at
+        self.insistence = insistence
+        self.date = date
+        self.time = time
+        self.durationMinutes = durationMinutes
+        self.location = location
+        self.content = content
+        self.tags = tags
+        self.instructions = instructions
+    }
+
     /// A reminder that must not be missed.
     public var isImportant: Bool { type == .reminder && insistence == "important" }
 }
@@ -264,7 +272,7 @@ public enum Actor: Hashable, Sendable, Codable {
     }
 }
 
-public struct ItemChange: Decodable, Hashable, Sendable, Identifiable {
+public struct ItemChange: Hashable, Sendable, Identifiable {
     public let id: Int
     public let itemId: Int
     public let at: Date
@@ -285,7 +293,7 @@ public struct ItemChange: Decodable, Hashable, Sendable, Identifiable {
     }
 }
 
-public struct CaptureEvent: Decodable, Hashable, Sendable, Identifiable {
+public struct CaptureEvent: Hashable, Sendable, Identifiable {
     public let id: Int
     public let at: Date
     public let kind: String

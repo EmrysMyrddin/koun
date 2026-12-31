@@ -96,34 +96,10 @@ public struct Completion: Codable, Hashable, Sendable, Identifiable {
     public let completedAt: Date
 
     public var id: Int { record.id }
-
-    init(record: ItemRecord, completedBy: Actor, completedAt: Date) {
-        self.record = record
-        self.completedBy = completedBy
-        self.completedAt = completedAt
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case completedBy, completedAt
-    }
-
-    public init(from decoder: Decoder) throws {
-        record = try ItemRecord(from: decoder)
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        completedBy = try container.decode(Actor.self, forKey: .completedBy)
-        completedAt = try container.decode(Date.self, forKey: .completedAt)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        try record.encode(to: encoder)
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(completedBy, forKey: .completedBy)
-        try container.encode(completedAt, forKey: .completedAt)
-    }
 }
 
 /// `GET /api/reviewer`.
-public struct ReviewerStatus: Codable, Hashable, Sendable {
+public struct ReviewerStatus: Hashable, Sendable {
     public let enabled: Bool
     /// Captures waiting for the next batch.
     public let waiting: Int
@@ -132,7 +108,7 @@ public struct ReviewerStatus: Codable, Hashable, Sendable {
     public let intervalMinutes: Int
 }
 
-public enum ReviewStatus: Hashable, Sendable, Decodable {
+public enum ReviewStatus: Hashable, Sendable, Codable {
     case submitted, done, failed
     case unknown(String)
 
@@ -144,10 +120,20 @@ public enum ReviewStatus: Hashable, Sendable, Decodable {
         case let value: self = .unknown(value)
         }
     }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .submitted: try container.encode("submitted")
+        case .done: try container.encode("done")
+        case .failed: try container.encode("failed")
+        case .unknown(let value): try container.encode(value)
+        }
+    }
 }
 
 /// `GET /api/reviews/{id}`: a batch, with the captures it covered.
-public struct ReviewBatch: Decodable, Sendable, Identifiable {
+public struct ReviewBatch: Sendable, Identifiable {
     public let id: Int
     public let createdAt: Date
     public let status: ReviewStatus

@@ -1,4 +1,7 @@
 import Foundation
+import HTTPTypes
+import OpenAPIRuntime
+import OpenAPIURLSession
 
 public enum KounError: LocalizedError, Sendable {
     case notConfigured
@@ -19,22 +22,33 @@ public enum KounError: LocalizedError, Sendable {
     }
 }
 
-/// Foreground requests to the koun API. Uploads go through `Uploader`, with a background session.
+/// Foreground requests to the koun API, through the client generated from server/openapi.json. Uploads
+/// go through `Uploader`, with a background session; the live updates and the audio are plain requests.
 public struct KounClient: Sendable {
     public let config: ServerConfig
     private let session: URLSession
+    private let client: Client
 
-    public init(config: ServerConfig, session: URLSession = .shared) {
+    public init(config: ServerConfig, session: URLSession = .koun) {
+        self.init(config: config, session: session, transport: URLSessionTransport(configuration: .init(session: session)))
+    }
+
+    /// `transport` stands in for the server in the tests.
+    init(config: ServerConfig, session: URLSession = .koun, transport: some ClientTransport) {
         self.config = config
         self.session = session
+        client = Client(
+            serverURL: config.baseURL, configuration: .init(dateTranscoder: KounDateTranscoder()),
+            transport: transport, middlewares: [KounMiddleware(apiKey: config.apiKey)]
+        )
     }
 
     public func captures() async throws -> [Capture] {
-        try await decode([Capture].self, request("api/captures"))
+        try await call { try await $0.listCaptures().ok.body.json.map(Capture.init) }
     }
 
     public func capture(_ id: UUID) async throws -> CaptureDetail {
-        try await decode(CaptureDetail.self, request("api/captures/\(id.koun)"))
+        try await call { try CaptureDetail(try await $0.getCapture(path: .init(id: id.koun)).ok.body.json) }
     }
 
     /// Downloads the recording into `directory` and returns the file.
@@ -48,59 +62,64 @@ public struct KounClient: Sendable {
     }
 
     public func complete(item: Int) async throws {
-        _ = try await send(request("api/items/\(item)/complete", json: "{}"))
+        try await call { _ = try await $0.completeItem(path: .init(id: Int64(item)), body: .json(.init())).ok }
     }
 
     public func cancel(item: Int) async throws {
-        _ = try await send(request("api/items/\(item)/cancel", json: "{}"))
+        try await call { _ = try await $0.cancelItem(path: .init(id: Int64(item)), body: .json(.init())).ok }
     }
 
     public func reopen(item: Int) async throws {
-        _ = try await send(request("api/items/\(item)/reopen", json: "{}"))
+        try await call { _ = try await $0.reopenItem(path: .init(id: Int64(item)), body: .json(.init())).ok }
     }
 
     /// "C'est réglé": clears the reviewer's question.
     public func clearQuestion(capture: UUID) async throws {
-        _ = try await send(request("api/captures/\(capture.koun)/question", json: #"{"question": null}"#))
+        try await call {
+            _ = try await $0.setQuestion(path: .init(id: capture.koun), body: .json(.init(question: nil))).noContent
+        }
     }
 
     /// Deletes a capture whose processing failed, with its audio; the server refuses the others.
     public func delete(capture: UUID) async throws {
-        _ = try await send(request("api/captures/\(capture.koun)", method: "DELETE"))
+        try await call { _ = try await $0.deleteCapture(path: .init(id: capture.koun)).noContent }
     }
 
     public func retry(capture: UUID) async throws {
-        _ = try await send(request("api/captures/\(capture.koun)/retry", json: ""))
+        try await call { _ = try await $0.retryCapture(path: .init(id: capture.koun)).accepted }
     }
 
     /// Writes to the reviewer about a capture: an answer to its question, a correction, a request. It reads
     /// it right away and replies.
     public func send(message text: String, capture: UUID) async throws {
-        let body = try JSONEncoder().encode(["text": text])
-        _ = try await send(request("api/captures/\(capture.koun)/messages", json: String(decoding: body, as: UTF8.self)))
+        try await call {
+            _ = try await $0.sendMessage(path: .init(id: capture.koun), body: .json(.init(text: text))).accepted
+        }
     }
 
     public func now() async throws -> NowPlan {
-        try await decode(NowPlan.self, request("api/now"))
+        try await call { try NowPlan(try await $0.getNow().ok.body.json) }
     }
 
     /// Items dated between `from` and `to` included, active or done.
     public func items(from: Day, to: Day) async throws -> [ItemRecord] {
-        let range = [URLQueryItem(name: "from", value: from.description), URLQueryItem(name: "to", value: to.description)]
-        return try await decode([ItemRecord].self, request("api/items", query: range))
+        try await call {
+            try await $0.listItems(query: .init(from: from.description, to: to.description)).ok.body.json
+                .map(ItemRecord.init)
+        }
     }
 
     public func reviewer() async throws -> ReviewerStatus {
-        try await decode(ReviewerStatus.self, request("api/reviewer"))
+        try await call { ReviewerStatus(try await $0.getReviewer().ok.body.json) }
     }
 
     public func review(_ id: Int) async throws -> ReviewBatch {
-        try await decode(ReviewBatch.self, request("api/reviews/\(id)"))
+        try await call { try ReviewBatch(try await $0.getReview(path: .init(id: Int64(id))).ok.body.json) }
     }
 
     /// Reviews the waiting captures now instead of at the next batch.
     public func runReview() async throws {
-        _ = try await send(request("api/reviews/run", json: ""))
+        try await call { _ = try await $0.runReview().accepted }
     }
 
     /// What changes on the server, as it happens: the name of each event (`capture`, `item`, `review`,
@@ -135,18 +154,26 @@ public struct KounClient: Sendable {
 
     // MARK: -
 
-    private func request(_ path: String, query: [URLQueryItem] = [], json body: String? = nil, method: String? = nil) -> URLRequest {
-        var request = URLRequest(url: config.url(path, query: query))
-        request.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
-        request.timeoutInterval = 20
-        if let method { request.httpMethod = method }
-        if let body {
-            request.httpMethod = "POST"
-            if !body.isEmpty {
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                request.httpBody = Data(body.utf8)
+    /// Runs a call of the generated client, with its failures as `KounError`.
+    private func call<T>(_ operation: (Client) async throws -> T) async throws -> T {
+        do {
+            return try await operation(client)
+        } catch let error as ClientError {
+            switch error.underlyingError {
+            case let error as KounError: throw error
+            case let error as URLError: throw KounError.network(error.localizedDescription)
+            default: throw KounError.invalidResponse
             }
+        } catch let error as KounError {
+            throw error
+        } catch {
+            throw KounError.invalidResponse
         }
+    }
+
+    private func request(_ path: String) -> URLRequest {
+        var request = URLRequest(url: config.url(path))
+        request.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
         return request
     }
 
@@ -167,15 +194,6 @@ public struct KounClient: Sendable {
         }
     }
 
-    private func decode<T: Decodable>(_ type: T.Type, _ request: URLRequest) async throws -> T {
-        let (data, _) = try await send(request)
-        do {
-            return try KounJSON.decoder().decode(type, from: data)
-        } catch {
-            throw KounError.invalidResponse
-        }
-    }
-
     static func fileExtension(mime: String) -> String {
         switch mime.split(separator: ";").first?.trimmingCharacters(in: .whitespaces) {
         case "audio/wav", "audio/x-wav", "audio/wave": "wav"
@@ -187,13 +205,44 @@ public struct KounClient: Sendable {
     }
 }
 
+/// Adds the key, and turns any answer but a success into a `KounError` with the server's message: the
+/// schema's error statuses all have a plain-text body, except 401, whose body is empty.
+private struct KounMiddleware: ClientMiddleware {
+    let apiKey: String
+
+    func intercept(
+        _ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String,
+        next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?)
+    ) async throws -> (HTTPResponse, HTTPBody?) {
+        var request = request
+        request.headerFields[.authorization] = "Bearer \(apiKey)"
+        let (response, body) = try await next(request, body, baseURL)
+        switch response.status.code {
+        case 200..<300: return (response, body)
+        case 401: throw KounError.unauthorized
+        case let status:
+            var message = ""
+            if let body { message = try await String(collecting: body, upTo: 1 << 20) }
+            throw KounError.server(status: status, message: message.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+    }
+}
+
 extension URLSession {
+    /// Fails a request that gets no answer for 20 s.
+    public static let koun: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = 20
+        return URLSession(configuration: configuration)
+    }()
+
     /// Waits up to a minute for the network instead of failing at once. While iOS asks the user for
     /// local network access, it refuses the request that triggered the question (TN3179); with this
     /// session, the request goes through once they allow it.
     public static let waitingForNetwork: URLSession = {
         let configuration = URLSessionConfiguration.default
         configuration.waitsForConnectivity = true
+        configuration.timeoutIntervalForRequest = 20
         configuration.timeoutIntervalForResource = 60
         return URLSession(configuration: configuration)
     }()

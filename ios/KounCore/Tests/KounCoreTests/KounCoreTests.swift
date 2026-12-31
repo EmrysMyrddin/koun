@@ -1,5 +1,7 @@
 import AVFAudio
 import Foundation
+import HTTPTypes
+import OpenAPIRuntime
 import Testing
 @testable import KounCore
 
@@ -18,6 +20,16 @@ import Testing
         #expect(KounDates.parse("hier") == nil)
     }
 
+    @Test func transcodesDatesForTheGeneratedClient() throws {
+        let transcoder = KounDateTranscoder(timeZone: TimeZone(identifier: "Europe/Paris")!)
+        let nanos = try transcoder.decode("2026-12-28T22:28:09.377997246Z")
+        #expect(abs(nanos.timeIntervalSince1970 - 1_798_496_889.377997) < 0.001)
+        #expect(try transcoder.decode("2026-12-28T23:30:00+01:00").timeIntervalSince1970 == 1_798_497_000)
+        #expect(try transcoder.encode(Date(timeIntervalSince1970: 1_798_497_000)) == "2026-12-28T23:30:00+01:00")
+        #expect(try transcoder.encode(Date(timeIntervalSince1970: 1_783_200_000)) == "2026-07-04T23:20:00+02:00")
+        #expect(throws: DecodingError.self) { try transcoder.decode("hier") }
+    }
+
     @Test func readsItemDates() {
         #expect(KounDates.itemDate("vendredi 2027-01-01") == DateComponents(year: 2027, month: 1, day: 1))
         #expect(KounDates.itemDate("vendredi 2027-01-01 13:30")
@@ -31,7 +43,7 @@ import Testing
 }
 
 @Suite struct ModelTests {
-    @Test func decodesCaptureDetail() throws {
+    @Test func decodesCaptureDetail() async throws {
         let json = """
         {
           "id": "58925cdd-1c5e-4a22-98b5-785da604a823",
@@ -48,16 +60,21 @@ import Testing
             "item": {"type": "reminder", "excerpt": "préviens-moi", "title": "Rappel médecin",
                      "at": "vendredi 2027-01-01 13:30", "insistence": "normal", "doubt": null},
             "doubt": null, "state": "active", "user_locked": false, "task_ref": null,
+            "due_date": "2027-01-01", "due_time": "13:30",
             "created_at": "2026-12-28T18:00:22.073416498Z", "updated_at": "2026-12-28T18:00:22.073416498Z"
           }, {
             "id": 73, "capture_id": "58925cdd-1c5e-4a22-98b5-785da604a823", "kind": "hologram",
-            "item": {"type": "hologram", "title": "Plus tard"},
+            "item": {"type": "hologram", "excerpt": "plus tard", "title": "Plus tard", "doubt": null, "depth": 3},
             "doubt": "?", "state": "done", "user_locked": true, "task_ref": "KOU-2",
+            "due_date": null, "due_time": null,
             "created_at": "2026-12-28T18:00:22Z", "updated_at": "2026-12-28T18:00:22Z"
           }],
           "changes": [{"id": 7, "item_id": 72, "at": "2026-12-28T18:00:22.073416498Z", "actor": "classifier",
-                       "action": "created", "item": {"type": "note", "title": "x", "content": "y", "tags": []},
-                       "reason": null}],
+                       "action": "created", "reason": null,
+                       "item": {"type": "event", "excerpt": "z", "title": "x", "date": "vendredi 2027-01-01",
+                                "time": "14:30", "duration_minutes": 90, "location": null, "doubt": null}},
+                      {"id": 8, "item_id": 72, "at": "2026-12-28T18:01:00Z", "actor": "reviewer",
+                       "action": "completed", "item": null, "reason": "Fait."}],
           "events": [{"id": 5, "at": "2026-12-28T18:00:22.073416498Z", "kind": "error", "message": "Oups",
                       "data": {"anything": [1, 2]}}],
           "messages": [{"id": 1, "at": "2026-12-28T22:30:00Z", "author": "reviewer", "question": true,
@@ -66,15 +83,27 @@ import Testing
                         "text": "Le dentiste", "review_id": null}]
         }
         """
-        let detail = try KounJSON.decoder().decode(CaptureDetail.self, from: Data(json.utf8))
+        let id = try #require(UUID(uuidString: "58925cdd-1c5e-4a22-98b5-785da604a823"))
+        let server = FakeServer(json) { request in
+            #expect(request.path == "/api/captures/58925cdd-1c5e-4a22-98b5-785da604a823")
+            #expect(request.headerFields[.authorization] == "Bearer secret")
+        }
+        let detail = try await server.client.capture(id)
+        #expect(detail.capture.id == id)
         #expect(detail.capture.status == .needsReview)
         #expect(detail.capture.question == "Quel médecin ?")
+        #expect(abs(detail.capture.receivedAt.timeIntervalSince1970 - 1_798_496_889.377997) < 0.001)
         #expect(detail.items[0].item.type == .reminder)
         #expect(detail.items[0].item.at == "vendredi 2027-01-01 13:30")
+        #expect(detail.items[0].dueDate == Day(year: 2027, month: 1, day: 1))
         #expect(detail.items[1].item.type == .unknown("hologram"))
+        #expect(detail.items[1].title == "Plus tard")
         #expect(detail.items[1].userLocked)
         #expect(detail.changes[0].actor == .classifier)
+        #expect(detail.changes[0].item?.durationMinutes == 90)
+        #expect(detail.changes[1].item == nil)
         #expect(detail.events[0].isError)
+        #expect(detail.events[0].data?["anything"] == .array([.number(1), .number(2)]))
         #expect(detail.messages.map(\.author) == [.reviewer, .user])
         #expect(detail.messages[0].question)
         #expect(detail.messages[1].reviewId == nil)
@@ -91,6 +120,99 @@ import Testing
         #expect(captures[0].status == .unknown("teleporting"))
         let again = try KounJSON.decoder().decode([Capture].self, from: KounJSON.encoder().encode(captures))
         #expect(again == captures)
+    }
+
+    @Test func keepsValuesANewerServerAdds() async throws {
+        let json = """
+        [{"id": "9a86f079-7d89-4ec3-8629-4183328f66a1", "recorded_at": "2026-12-28T23:30:00+01:00",
+          "received_at": "2026-12-28T22:28:09.377Z", "audio_mime": "audio/mp4", "status": "teleporting",
+          "transcript": null, "error": null, "review_id": null, "question": null,
+          "items": [{"id": 1, "capture_id": null, "kind": "hologram",
+                     "item": {"type": "hologram", "excerpt": "x", "title": "Plus tard", "doubt": null},
+                     "doubt": null, "state": "active", "user_locked": false, "task_ref": null,
+                     "due_date": null, "due_time": null,
+                     "created_at": "2026-12-28T18:00:22Z", "updated_at": "2026-12-28T18:00:22Z"}]}]
+        """
+        let captures = try await FakeServer(json).client.captures()
+        #expect(captures[0].status == .unknown("teleporting"))
+        #expect(captures[0].items?[0].kind == .unknown("hologram"))
+        #expect(captures[0].items?[0].title == "Plus tard")
+    }
+
+    @Test func turnsFailuresIntoKounErrors() async throws {
+        let id = UUID()
+        await #expect {
+            try await FakeServer("Capture inconnue\n", status: 404, contentType: "text/plain").client.capture(id)
+        } throws: { error in
+            if case KounError.server(status: 404, message: "Capture inconnue") = error { true } else { false }
+        }
+        await #expect {
+            try await FakeServer("", status: 401).client.retry(capture: id)
+        } throws: { error in
+            if case KounError.unauthorized = error { true } else { false }
+        }
+        await #expect {
+            try await FakeServer("", status: 500).client.complete(item: 1)
+        } throws: { error in
+            if case KounError.server(status: 500, message: "") = error { true } else { false }
+        }
+        await #expect {
+            try await FakeServer(#"{"date": "hier"}"#).client.now()
+        } throws: { error in
+            if case KounError.invalidResponse = error { true } else { false }
+        }
+    }
+}
+
+#if os(macOS)
+@Suite struct GeneratedClientTests {
+    /// The first run builds the generator, which takes a minute or two.
+    @Test func matchesTheSchema() throws {
+        let package = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let fresh = try temporaryDirectory()
+        let generate = Process()
+        generate.executableURL = package.appending(path: "generate.sh")
+        generate.arguments = [fresh.path]
+        generate.standardError = FileHandle.nullDevice
+        try generate.run()
+        generate.waitUntilExit()
+        try #require(generate.terminationStatus == 0)
+
+        let committed = package.appending(path: "Sources/KounCore/Generated")
+        let files = try FileManager.default.contentsOfDirectory(atPath: committed.path).sorted()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: fresh.path).sorted() == files)
+        for file in files {
+            #expect(try Data(contentsOf: fresh.appending(path: file)) == Data(contentsOf: committed.appending(path: file)),
+                    "\(file) is out of date: run ios/KounCore/generate.sh")
+        }
+    }
+}
+#endif
+
+/// Answers every request with `body`, after `check` looked at it.
+private struct FakeServer: ClientTransport {
+    let body: String
+    let status: Int
+    let contentType: String
+    let check: @Sendable (HTTPRequest) -> Void
+
+    init(_ body: String, status: Int = 200, contentType: String = "application/json",
+         check: @escaping @Sendable (HTTPRequest) -> Void = { _ in }) {
+        self.body = body
+        self.status = status
+        self.contentType = contentType
+        self.check = check
+    }
+
+    var client: KounClient {
+        KounClient(config: ServerConfig(baseURL: URL(string: "https://koun.example/base")!, apiKey: "secret"), transport: self)
+    }
+
+    func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws -> (HTTPResponse, HTTPBody?) {
+        check(request)
+        var fields = HTTPFields()
+        fields[.contentType] = contentType
+        return (HTTPResponse(status: .init(code: status), headerFields: fields), HTTPBody(self.body))
     }
 }
 
@@ -384,10 +506,11 @@ private func temporaryDirectory() throws -> URL {
 }
 
 @Suite struct PlanTests {
-    @Test func decodesNowAndKeepsItInTheCache() throws {
+    @Test func decodesNowAndKeepsItInTheCache() async throws {
         let item = """
         "id": 4, "capture_id": "58925cdd-1c5e-4a22-98b5-785da604a823", "kind": "reminder",
-        "item": {"type": "reminder", "title": "Garage", "at": "mardi 2026-12-29 10:00", "insistence": "important"},
+        "item": {"type": "reminder", "excerpt": "le garage", "title": "Garage", "at": "mardi 2026-12-29 10:00",
+                 "insistence": "important", "doubt": null},
         "doubt": null, "state": "done", "user_locked": false, "task_ref": null,
         "due_date": "2026-12-29", "due_time": "10:00",
         "created_at": "2026-12-28T18:00:22Z", "updated_at": "2026-12-29T09:00:00Z"
@@ -400,7 +523,7 @@ private func temporaryDirectory() throws -> URL {
          "important_later": [], "later_count": 3, "undated": [], "agents": [],
          "done_today": [{\(item), "completed_by": "user", "completed_at": "2026-12-29T09:00:00Z"}]}
         """
-        let plan = try KounJSON.decoder().decode(NowPlan.self, from: Data(json.utf8))
+        let plan = try await FakeServer(json).client.now()
         #expect(plan.upcomingUntil == Day(year: 2027, month: 1, day: 5))
         #expect(plan.today[0].dueTime == "10:00")
         #expect(plan.today[0].item.isImportant)
