@@ -13,6 +13,7 @@
 
 ## Next
 
+- **Now: OpenAPI schema, iOS on a generated client, then the Android app**.
 5. **iOS app, upload version** (see `docs/ios-app.md`, `ios/README.md`): record, save locally first,
    background upload with retries, Action button and widget, capture list with statuses. Goal: test the
    whole flow from the phone. *In progress*: written (native Swift, iPhone + Apple Watch), to be tested on
@@ -31,5 +32,4 @@
 ## Later
 
 - Daily brief, memory agent (embeddings over the vault), Breton output.
-- **Android app** (and Wear OS), once the whole system has proven itself: native Kotlin, same client
-  contract as the iOS app (see "Why native" in `ios/README.md`).
+- **Wear OS app**, once the Android phone app is done.
