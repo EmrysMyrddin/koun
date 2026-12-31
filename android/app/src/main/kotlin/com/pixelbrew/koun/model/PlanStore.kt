@@ -9,6 +9,8 @@ import com.pixelbrew.koun.api.models.Now
 import com.pixelbrew.koun.api.models.ReviewerStatus
 import com.pixelbrew.koun.core.KounClient
 import com.pixelbrew.koun.core.KounException
+import com.pixelbrew.koun.core.Timing
+import com.pixelbrew.koun.core.daysTo
 import com.pixelbrew.koun.core.setting
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -24,9 +26,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.time.Instant
+import java.time.LocalDate
 
 /**
- * What there is to do: "Maintenant" and the reviewer, kept up to date while the app is open. Actions on items
+ * What there is to do: "Maintenant", the agenda's days and the reviewer, kept up to date while the app is open. Actions on items
  * go through here, so that every screen shows them. Everything here runs on the main thread.
  */
 object PlanStore {
@@ -42,6 +45,7 @@ object PlanStore {
     private val reviewerState = MutableStateFlow<ReviewerStatus?>(null)
     private val revisionState = MutableStateFlow(0)
     private val pendingState = MutableStateFlow<Map<Long, ItemState>>(emptyMap())
+    private val daysState = MutableStateFlow<Map<LocalDate, List<ItemRecord>>>(emptyMap())
 
     val now: StateFlow<Now?> = nowState.asStateFlow()
 
@@ -56,6 +60,9 @@ object PlanStore {
     /** Items changed here, shown in their new state until the screens have the server's. */
     val pending: StateFlow<Map<Long, ItemState>> = pendingState.asStateFlow()
 
+    /** The agenda's items by day, for the weeks loaded. A loaded day without items has an empty list. */
+    val days: StateFlow<Map<LocalDate, List<ItemRecord>>> = daysState.asStateFlow()
+
     /** The last action that failed, for the "Action impossible" alert. */
     val actionError = MutableStateFlow<String?>(null)
 
@@ -65,6 +72,10 @@ object PlanStore {
     /** Bumped on each change made here: an answer the server sent before it is out of date. */
     private var localChanges = 0
     private var refreshJob: Job? = null
+    private val loadedWeeks = mutableSetOf<LocalDate>()
+
+    /** The weeks the agenda shows, reloaded on changes. */
+    private var agendaWindow: Pair<LocalDate, LocalDate>? = null
 
     fun state(of: ItemRecord): ItemState = pendingState.value[of.id] ?: of.state
 
@@ -115,12 +126,40 @@ object PlanStore {
         }
     }
 
+    /** Loads the weeks from [first] to [last] (their Mondays) that are not loaded yet. */
+    suspend fun showWeeks(first: LocalDate, last: LocalDate) {
+        agendaWindow = first to last
+        val missing = (0..first.daysTo(last) / 7).map { first.plusWeeks(it.toLong()) }.filter { it !in loadedWeeks }
+        val from = missing.firstOrNull() ?: return
+        val to = missing.last()
+        val client = client ?: return
+        loadedWeeks += missing
+        try {
+            val records = client.items(from, to.plusDays(6))
+            val found = records.filter { it.dueDate != null }.groupBy { it.dueDate!! }
+            daysState.value = daysState.value.toMutableMap().apply {
+                for (offset in 0 until from.daysTo(to) + 7) {
+                    val day = from.plusDays(offset.toLong())
+                    put(day, Timing.timedFirst(found[day].orEmpty()))
+                }
+            }
+        } catch (_: KounException) {
+            loadedWeeks -= missing.toSet()
+        }
+    }
+
+    private suspend fun reloadAgenda() {
+        loadedWeeks.clear()
+        agendaWindow?.let { (first, last) -> showWeeks(first, last) }
+    }
+
     /** Everything, now. */
     suspend fun refreshAll() {
         coroutineScope {
             launch { refreshNow() }
             launch { app.library.refresh() }
             launch { refreshReviewer() }
+            launch { reloadAgenda() }
         }
         revisionState.value += 1
     }
@@ -141,6 +180,8 @@ object PlanStore {
         loadedAtState.value = null
         reviewerState.value = null
         pendingState.value = emptyMap()
+        daysState.value = emptyMap()
+        loadedWeeks.clear()
         app.scope.launch(Dispatchers.IO) { cacheFile.delete() }
         scheduleRefresh()
     }
@@ -175,6 +216,7 @@ object PlanStore {
                 delay(if (state == ItemState.done) 2_600 else 350)
                 localChanges += 1
                 nowState.value = nowState.value?.setting(record, state)
+                showInAgenda(record, state)
             } finally {
                 settling -= 1
             }
@@ -186,6 +228,7 @@ object PlanStore {
                 pendingState.value -= record.id
                 localChanges += 1
                 nowState.value = nowState.value?.setting(record, record.state)
+                showInAgenda(record, record.state)
                 scheduleRefresh()
                 return@launch
             }
@@ -194,6 +237,17 @@ object PlanStore {
             delay(10_000)
             if (pendingState.value[record.id] == state) pendingState.value -= record.id
         }
+    }
+
+    private fun showInAgenda(record: ItemRecord, state: ItemState) {
+        val day = record.dueDate ?: return
+        val records = daysState.value[day] ?: return
+        val changed = if (state == ItemState.cancelled) {
+            records.filterNot { it.id == record.id }
+        } else {
+            records.map { if (it.id == record.id) it.copy(state = state) else it }
+        }
+        daysState.value += day to changed
     }
 
     /** A message to the reviewer about a capture. Whether it went through. */

@@ -110,13 +110,14 @@ fun RootScreen() {
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             when (tab) {
                 AppTab.Now -> NowScreen(onShowAgenda = { tab = AppTab.Agenda })
+                AppTab.Agenda -> AgendaScreen()
                 AppTab.Settings -> SettingsScreen()
                 else -> Text(tab.title, Modifier.align(Alignment.Center))
             }
         }
     }
 
-    CelebrationLayer()
+    CelebrationLayer(enabled = Celebrations.sheets == 0)
 
     Box(Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.TopCenter) {
         AnimatedVisibility(

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +68,9 @@ import kotlin.random.Random
  */
 object Celebrations {
     internal val bursts = mutableStateListOf<Burst>()
+
+    /** Sheets open, each a window with its own layer: the main one stays still meanwhile. */
+    var sheets by mutableIntStateOf(0)
     private var warm = false
 
     /** "Remove animations" is on: only the haptic. */
@@ -131,7 +135,7 @@ object Celebrations {
 
 /** Where the confetti of the rows below are drawn: over the whole window, letting touches through. */
 @Composable
-fun CelebrationLayer(modifier: Modifier = Modifier) {
+fun CelebrationLayer(modifier: Modifier = Modifier, enabled: Boolean = true) {
     val bursts = Celebrations.bursts
     var frame by remember { mutableLongStateOf(System.nanoTime()) }
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -152,7 +156,7 @@ fun CelebrationLayer(modifier: Modifier = Modifier) {
             .onGloballyPositioned { origin = it.positionInWindow() }
             .clearAndSetSemantics {},
     ) {
-        if (bursts.isEmpty()) return@Canvas
+        if (!enabled || bursts.isEmpty()) return@Canvas
         val style = Style(colors.ok, bubble, secondary, measurer)
         translate(-origin.x, -origin.y) {
             for (burst in bursts) burst.draw(this, style, origin, size, (frame - burst.start) / 1e9)
