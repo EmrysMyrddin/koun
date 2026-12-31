@@ -35,7 +35,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -71,6 +75,11 @@ fun RootScreen() {
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
     var toast by remember { mutableStateOf<String?>(null) }
+    /** The capture open on each tab, over the tab's own screen, which keeps its place beneath. */
+    val opened = remember { mutableStateMapOf<AppTab, String>() }
+    fun open(id: String) {
+        opened[tab] = id
+    }
 
     LaunchedEffect(Unit) {
         Recorder.capture.map { it != null }.distinctUntilChanged().drop(1).collect { recording ->
@@ -98,7 +107,11 @@ fun RootScreen() {
                     for (entry in AppTab.entries) {
                         NavigationBarItem(
                             selected = tab == entry,
-                            onClick = { tab = entry },
+                            // Again on the tab it shows: back to its first screen.
+                            onClick = {
+                                if (tab == entry) opened.remove(entry)
+                                tab = entry
+                            },
                             icon = { Icon(entry.icon, contentDescription = null) },
                             label = { Text(entry.title) },
                         )
@@ -108,11 +121,19 @@ fun RootScreen() {
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-            when (tab) {
-                AppTab.Now -> NowScreen(onShowAgenda = { tab = AppTab.Agenda })
-                AppTab.Agenda -> AgendaScreen()
-                AppTab.Settings -> SettingsScreen()
-                else -> Text(tab.title, Modifier.align(Alignment.Center))
+            val capture = opened[tab]
+            Box(if (capture != null) Modifier.clearAndSetSemantics {} else Modifier) {
+                when (tab) {
+                    AppTab.Now -> NowScreen(onShowAgenda = { tab = AppTab.Agenda }, onOpenCapture = ::open)
+                    AppTab.Agenda -> AgendaScreen(onOpenCapture = ::open)
+                    AppTab.Captures -> CapturesScreen(onOpenCapture = ::open, onOpenSettings = { tab = AppTab.Settings })
+                    AppTab.Settings -> SettingsScreen()
+                }
+            }
+            if (capture != null) {
+                val current = tab
+                BackHandler { opened.remove(current) }
+                key(current, capture) { CaptureDetailScreen(capture, onClose = { opened.remove(current) }) }
             }
         }
     }

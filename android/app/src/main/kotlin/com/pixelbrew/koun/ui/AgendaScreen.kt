@@ -233,7 +233,11 @@ fun AgendaScreen(onOpenCapture: ((String) -> Unit)? = null) {
         }
     }
 
-    opened?.let { day -> DaySheet(day, days[day].orEmpty(), onOpenCapture) { opened = null } }
+    opened?.let { day ->
+        // The capture opens over the agenda: the sheet makes way.
+        val openCapture = onOpenCapture?.let { open -> { id: String -> opened = null; open(id) } }
+        DaySheet(day, days[day].orEmpty(), openCapture) { opened = null }
+    }
 }
 
 /** ‹ the days on screen › */

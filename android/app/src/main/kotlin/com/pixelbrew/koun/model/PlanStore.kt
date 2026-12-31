@@ -63,6 +63,9 @@ object PlanStore {
     /** The agenda's items by day, for the weeks loaded. A loaded day without items has an empty list. */
     val days: StateFlow<Map<LocalDate, List<ItemRecord>>> = daysState.asStateFlow()
 
+    /** Connected to the server's live updates: screens need not poll. */
+    val isLive = MutableStateFlow(false)
+
     /** The last action that failed, for the "Action impossible" alert. */
     val actionError = MutableStateFlow<String?>(null)
 
@@ -182,6 +185,7 @@ object PlanStore {
         pendingState.value = emptyMap()
         daysState.value = emptyMap()
         loadedWeeks.clear()
+        app.library.clearServer()
         app.scope.launch(Dispatchers.IO) { cacheFile.delete() }
         scheduleRefresh()
     }

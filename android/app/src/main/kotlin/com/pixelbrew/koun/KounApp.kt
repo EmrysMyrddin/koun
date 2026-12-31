@@ -16,7 +16,7 @@ import java.io.File
 
 class KounApp : Application() {
     val settings by lazy { ServerSettings(this) }
-    val library by lazy { CaptureLibrary(CaptureStore(File(filesDir, "captures"))) }
+    val library by lazy { CaptureLibrary(CaptureStore(File(filesDir, "captures")), File(filesDir, "server-captures.json")) }
 
     /** For work that must outlive a screen: saving a recording, an upload being queued. */
     val scope = MainScope()
