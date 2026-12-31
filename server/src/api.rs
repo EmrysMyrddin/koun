@@ -8,6 +8,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
@@ -153,7 +154,9 @@ pub async fn create_capture(
     Ok((status, Json(capture)))
 }
 
-#[derive(Serialize)]
+/// A capture with its items.
+#[derive(Serialize, JsonSchema)]
+#[schemars(rename = "CaptureSummary")]
 pub struct CaptureEntry {
     #[serde(flatten)]
     capture: Capture,
@@ -180,13 +183,17 @@ pub async fn list_captures(State(state): State<AppState>) -> Result<Json<Vec<Cap
     Ok(Json(entries))
 }
 
-#[derive(Serialize)]
+/// A capture with its items and its history, each oldest first.
+#[derive(Serialize, JsonSchema)]
 pub struct CaptureDetail {
     #[serde(flatten)]
     capture: Capture,
     items: Vec<ItemRecord>,
+    /// History of the items.
     changes: Vec<ItemChange>,
+    /// History of the capture.
     events: Vec<CaptureEvent>,
+    /// The conversation with the reviewer.
     messages: Vec<Message>,
 }
 
@@ -222,18 +229,23 @@ pub async fn retry_capture(State(state): State<AppState>, Path(id): Path<String>
     Ok(StatusCode::ACCEPTED)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 pub struct ItemInput {
     item: Item,
+    /// Why, for the item's history.
+    #[schemars(skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 pub struct ReasonInput {
+    /// Why, for the item's history.
+    #[schemars(skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
+#[schemars(rename = "CreatedItem")]
 pub struct Created {
     id: i64,
 }
@@ -295,8 +307,10 @@ pub async fn reopen_item(
     change_state(&state, actor, id, ItemState::Active, input).await
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 pub struct QuestionInput {
+    /// `null` clears the question.
+    #[schemars(skip_serializing_if = "Option::is_none")]
     question: Option<String>,
 }
 
@@ -311,7 +325,7 @@ pub async fn set_question(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
 pub struct MessageInput {
     text: String,
 }
@@ -338,9 +352,12 @@ pub async fn now(State(state): State<AppState>) -> Result<Json<Now>, AppError> {
 /// Longest range `GET /api/items` serves.
 const MAX_RANGE_DAYS: i64 = 366;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, JsonSchema)]
+#[schemars(inline)]
 pub struct Range {
+    /// First day.
     from: NaiveDate,
+    /// Last day, included.
     to: NaiveDate,
 }
 
@@ -362,7 +379,7 @@ pub async fn get_review(State(state): State<AppState>, Path(id): Path<i64>) -> R
     Ok(Json(review::load_batch(&state, id).await?))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 pub struct ReviewerStatus {
     /// Whether a reviewer is configured at all.
     enabled: bool,
@@ -370,6 +387,7 @@ pub struct ReviewerStatus {
     waiting: usize,
     /// Whether a batch is being reviewed right now.
     running: bool,
+    /// Time between two batches.
     interval_minutes: u64,
 }
 
@@ -389,8 +407,13 @@ pub async fn run_review(State(state): State<AppState>) -> StatusCode {
     StatusCode::ACCEPTED
 }
 
-pub async fn item_schema() -> Json<serde_json::Value> {
-    Json(review::item_schema())
+/// The JSON schema of an item.
+#[derive(Serialize, JsonSchema)]
+#[schemars(with = "serde_json::Map<String, serde_json::Value>")]
+pub struct ItemSchema(serde_json::Value);
+
+pub async fn item_schema() -> Json<ItemSchema> {
+    Json(ItemSchema(review::item_schema()))
 }
 
 /// Served through `ServeFile` because Safari only plays audio from servers that support range requests.

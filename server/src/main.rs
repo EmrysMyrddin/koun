@@ -10,6 +10,7 @@ mod events;
 mod items;
 mod llm;
 mod now;
+mod openapi;
 mod paperclip;
 mod review;
 mod reviewer;
@@ -23,7 +24,7 @@ use axum::{
     Router,
     extract::DefaultBodyLimit,
     middleware,
-    routing::{get, post, put},
+    routing::{get, post},
 };
 use sqlx::SqlitePool;
 use tokio::sync::{Notify, broadcast, watch};
@@ -86,26 +87,6 @@ async fn main() -> anyhow::Result<()> {
     tokio::spawn(review::run(state.clone(), state.wake_reviews.clone(), state.wake_replies.clone()));
     tokio::spawn(tasks::run(state.clone(), state.wake_tasks.clone()));
 
-    let api = Router::new()
-        .route("/captures", get(api::list_captures).post(api::create_capture))
-        .route("/captures/{id}", get(api::get_capture).delete(api::delete_capture))
-        .route("/captures/{id}/audio", get(api::get_audio))
-        .route("/captures/{id}/retry", post(api::retry_capture))
-        .route("/captures/{id}/items", post(api::create_item))
-        .route("/captures/{id}/question", post(api::set_question))
-        .route("/captures/{id}/messages", post(api::send_message))
-        .route("/items", get(api::list_items))
-        .route("/items/{id}", put(api::update_item))
-        .route("/items/{id}/complete", post(api::complete_item))
-        .route("/items/{id}/cancel", post(api::cancel_item))
-        .route("/items/{id}/reopen", post(api::reopen_item))
-        .route("/reviews/run", post(api::run_review))
-        .route("/reviewer", get(api::reviewer_status))
-        .route("/reviews/{id}", get(api::get_review))
-        .route("/now", get(api::now))
-        .route("/events", get(events::stream))
-        .route("/schema/item", get(api::item_schema));
-
     let protected = Router::new()
         .route("/", get(dashboard::home))
         .route("/agenda", get(dashboard::agenda))
@@ -118,7 +99,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/items/{id}/{action}", post(dashboard::item_action))
         .route("/reviews/run", post(dashboard::run_review))
         .route("/connect", get(dashboard::connect))
-        .nest("/api", api)
+        .merge(openapi::router())
         .layer(middleware::from_fn_with_state(state.clone(), auth::require_key));
 
     let app = Router::new()

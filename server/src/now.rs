@@ -2,6 +2,7 @@
 
 use chrono::{DateTime, Days, FixedOffset, NaiveDate, NaiveTime, TimeZone, Utc};
 use chrono_tz::Tz;
+use schemars::JsonSchema;
 use serde::Serialize;
 use sqlx::SqlitePool;
 use uuid::fmt::Hyphenated;
@@ -14,14 +15,18 @@ use crate::{
 /// How many days after today "upcoming" covers.
 pub const UPCOMING_DAYS: u64 = 7;
 
-#[derive(Debug, Serialize)]
+/// A question of the reviewer waiting for the user.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(rename = "OpenQuestion")]
 pub struct Question {
+    #[schemars(with = "uuid::Uuid")]
     pub capture_id: Hyphenated,
     pub recorded_at: DateTime<FixedOffset>,
     pub question: String,
 }
 
-#[derive(Debug, Serialize)]
+/// What is left to do, grouped by when.
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct Now {
     pub date: NaiveDate,
     /// Local time, "10:30".

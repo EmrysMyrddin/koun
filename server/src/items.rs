@@ -2,13 +2,14 @@
 //! Every change goes through this module so it is recorded with who made it and why.
 
 use chrono::{DateTime, NaiveDate, Utc};
+use schemars::JsonSchema;
 use serde::Serialize;
 use sqlx::{SqliteConnection, SqliteExecutor, types::Json};
 use uuid::fmt::Hyphenated;
 
 use crate::classify::Item;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(rename_all = "snake_case")]
 pub enum ItemKind {
@@ -19,7 +20,7 @@ pub enum ItemKind {
     Complex,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(rename_all = "snake_case")]
 pub enum ItemState {
@@ -29,7 +30,7 @@ pub enum ItemState {
 }
 
 /// Who made a change. Derived from the credentials of the request, never declared by the caller.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(rename_all = "snake_case")]
 pub enum Actor {
@@ -40,7 +41,7 @@ pub enum Actor {
     User,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(rename_all = "snake_case")]
 pub enum ChangeAction {
@@ -51,33 +52,42 @@ pub enum ChangeAction {
     Reopened,
 }
 
-#[derive(Debug, Serialize)]
+/// An item and where it stands.
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct ItemRecord {
     pub id: i64,
+    #[schemars(with = "Option<uuid::Uuid>")]
     pub capture_id: Option<Hyphenated>,
     pub kind: ItemKind,
+    #[schemars(with = "Item")]
     pub item: Json<Item>,
+    /// What is uncertain, `null` when sure.
     pub doubt: Option<String>,
     pub state: ItemState,
+    /// The user changed it: agents can no longer modify it.
     pub user_locked: bool,
     #[serde(skip)]
     pub vault_path: Option<String>,
     /// Reference of the task given to the task runner (e.g. a Paperclip issue), for agent tasks.
     pub task_ref: Option<String>,
-    /// Local day and time ("13:30") the item is due, from [`Item::due`].
+    /// Local day the item is due: a todo's deadline, the day of a reminder or an event.
     pub due_date: Option<NaiveDate>,
+    /// Local time the item is due, "13:30".
     pub due_time: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Serialize)]
+/// An entry of an item's history.
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct ItemChange {
     pub id: i64,
     pub item_id: i64,
     pub at: DateTime<Utc>,
     pub actor: Actor,
     pub action: ChangeAction,
+    /// The item after the change, when it was created or updated.
+    #[schemars(with = "Option<Item>")]
     pub item: Option<Json<Item>>,
     pub reason: Option<String>,
 }
@@ -493,8 +503,9 @@ pub async fn list_due_between(
     .await
 }
 
-/// Who completed an item, and when.
-#[derive(Debug, Serialize)]
+/// An item done, with who completed it, and when.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(rename = "DoneItem")]
 pub struct Completion {
     #[serde(flatten)]
     pub record: ItemRecord,

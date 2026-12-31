@@ -1,6 +1,7 @@
 use std::{collections::HashMap, path::Path};
 
 use chrono::{DateTime, FixedOffset, Utc};
+use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
 use sqlx::{
@@ -39,19 +40,23 @@ pub async fn test_pool() -> SqlitePool {
     pool
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(rename_all = "snake_case")]
 pub enum CaptureStatus {
+    /// Waiting to be processed.
     Received,
     Transcribing,
     Classifying,
+    /// Processed. The review may still change this, e.g. back to `needs_review` when it asks a question.
     Done,
+    /// A question is open, an item has a doubt, or nothing was found yet.
     NeedsReview,
+    /// `error` says why.
     Failed,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(rename_all = "snake_case")]
 pub enum EventKind {
@@ -62,9 +67,12 @@ pub enum EventKind {
     Error,
 }
 
-#[derive(Debug, Serialize)]
+/// A voice message.
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct Capture {
+    #[schemars(with = "uuid::Uuid")]
     pub id: Hyphenated,
+    /// With the offset of the device.
     pub recorded_at: DateTime<FixedOffset>,
     pub received_at: DateTime<Utc>,
     #[serde(skip)]
@@ -73,17 +81,21 @@ pub struct Capture {
     pub status: CaptureStatus,
     pub transcript: Option<String>,
     pub error: Option<String>,
+    /// The review the capture is part of, `null` until then.
     pub review_id: Option<i64>,
     /// A question the reviewer could not settle alone.
     pub question: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+/// An entry of the capture's history.
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct CaptureEvent {
     pub id: i64,
     pub at: DateTime<Utc>,
     pub kind: EventKind,
     pub message: String,
+    /// Free-form, for debugging.
+    #[schemars(with = "Option<serde_json::Map<String, Value>>")]
     pub data: Option<Json<Value>>,
 }
 
@@ -313,7 +325,8 @@ pub async fn list_with_question(executor: impl SqliteExecutor<'_>) -> sqlx::Resu
 }
 
 /// A message of the conversation on a capture.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+#[schemars(rename = "CaptureMessage")]
 pub struct Message {
     pub id: i64,
     pub at: DateTime<Utc>,
@@ -321,7 +334,7 @@ pub struct Message {
     /// It asks the user something.
     pub question: bool,
     pub text: String,
-    /// The user's messages: the review that read it, `None` until then. The others: the review that wrote it.
+    /// The user's messages: the review that read it, `null` until then. The others: the review that wrote it.
     pub review_id: Option<i64>,
 }
 

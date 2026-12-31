@@ -6,7 +6,7 @@ use std::convert::Infallible;
 use axum::{
     extract::State,
     response::{
-        IntoResponse,
+        IntoResponse, Response,
         sse::{Event, KeepAlive, Sse},
     },
 };
@@ -55,7 +55,7 @@ impl AppState {
 
 /// `text/event-stream` of [`Change`]s, named `capture`, `item` and `review`. A client too slow to keep up
 /// gets `resync`: it should reload everything. The stream ends when the server shuts down.
-pub async fn stream(State(state): State<AppState>) -> impl IntoResponse {
+pub async fn stream(State(state): State<AppState>) -> Response {
     let changes = state.changes.subscribe();
     let shutdown = state.shutdown.clone();
     let events = stream::unfold((changes, shutdown), |(mut changes, mut shutdown)| async move {
@@ -70,5 +70,5 @@ pub async fn stream(State(state): State<AppState>) -> impl IntoResponse {
         Some((Ok::<_, Infallible>(event), (changes, shutdown)))
     });
     // Tells nginx not to buffer the stream.
-    ([("x-accel-buffering", "no")], Sse::new(events).keep_alive(KeepAlive::default()))
+    ([("x-accel-buffering", "no")], Sse::new(events).keep_alive(KeepAlive::default())).into_response()
 }

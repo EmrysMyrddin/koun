@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
+use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::json;
 use sqlx::SqliteConnection;
@@ -22,7 +23,7 @@ use crate::{
     reviewer::{Change, ReviewAnswer},
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(rename_all = "snake_case")]
 pub enum ReviewStatus {
@@ -32,7 +33,7 @@ pub enum ReviewStatus {
     Failed,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct Review {
     pub id: i64,
     pub created_at: DateTime<Utc>,
@@ -48,7 +49,8 @@ pub struct Review {
     pub output: Option<String>,
 }
 
-#[derive(Serialize)]
+/// A capture of a review.
+#[derive(Serialize, JsonSchema)]
 pub struct ReviewCapture {
     #[serde(flatten)]
     pub capture: Capture,
@@ -66,7 +68,8 @@ impl ReviewCapture {
     }
 }
 
-#[derive(Serialize)]
+/// A review with its captures.
+#[derive(Serialize, JsonSchema)]
 pub struct ReviewBatch {
     #[serde(flatten)]
     pub review: Review,

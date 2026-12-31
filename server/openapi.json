@@ -1,0 +1,2348 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "koun",
+    "description": "Every route needs `Authorization: Bearer <key>`. The body of an error is a plain-text message meant to be shown as is. Any route may also answer `500`, and those with a JSON body `413` (over 50 MB).",
+    "version": "0.1.0"
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "paths": {
+    "/api/captures": {
+      "get": {
+        "summary": "The latest captures, newest first, at most 200",
+        "operationId": "listCaptures",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CaptureSummary"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong key"
+          }
+        }
+      },
+      "post": {
+        "summary": "Upload a voice message",
+        "description": "Sending the same `id` twice is a no-op, so clients can retry freely.",
+        "operationId": "createCapture",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "description": "Chosen by the client.",
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "recorded_at": {
+                    "description": "With the offset of the device, e.g. `2026-12-28T23:30:00+01:00`.",
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "audio": {
+                    "description": "`audio/mp4`, `audio/wav`, `audio/mpeg`, `audio/ogg` or `audio/webm`; without one of these content types, the\nextension of the file name tells the format.",
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "id",
+                  "recorded_at",
+                  "audio"
+                ]
+              },
+              "encoding": {
+                "audio": {
+                  "contentType": "audio/mp4"
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Already known",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Capture"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Capture"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field is missing or invalid",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong key"
+          },
+          "413": {
+            "description": "The upload is over 50 MB",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/captures/{id}": {
+      "get": {
+        "summary": "A capture, with its items and its history",
+        "operationId": "getCapture",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A capture with its items and its history, each oldest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`id` is not a UUID",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong key"
+          },
+          "404": {
+            "description": "Unknown capture",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a capture whose processing failed",
+        "operationId": "deleteCapture",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted, with its audio and its history"
+          },
+          "400": {
+            "description": "`id` is not a UUID",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong key"
+          },
+          "403": {
+            "description": "Only the user deletes a capture",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown capture",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The processing of the capture has not failed",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/captures/{id}/audio": {
+      "get": {
+        "summary": "The audio of a capture",
+        "description": "Supports HTTP range requests (`Range`, answered with `206`).",
+        "operationId": "getCaptureAudio",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole file",
+            "content": {
+              "audio/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The range asked for",
+            "content": {
+              "audio/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`id` is not a UUID",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong key"
+          },
+          "404": {
+            "description": "Unknown capture",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The range is outside the file"
+          }
+        }
+      }
+    },
+    "/api/captures/{id}/retry": {
+      "post": {
+        "summary": "Transcribe and classify a capture again, from scratch",
+        "operationId": "retryCapture",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Back in the queue, without its items"
+          },
+          "400": {
+            "description": "`id` is not a UUID",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong key"
+          },
+          "404": {
+            "description": "Unknown capture",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/captures/{id}/items": {
+      "post": {
+        "summary": "Add an item to a capture",
+        "operationId": "createItem",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`id` is not a UUID",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong key"
+          },
+          "404": {
+            "description": "Unknown capture",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Expected request with `Content-Type: application/json`",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body does not match",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/captures/{id}/question": {
+      "post": {
+        "summary": "Set or clear the question for the user on a capture",
+        "operationId": "setQuestion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "`id` is not a UUID",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong key"
+          },
+          "404": {
+            "description": "Unknown capture",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Expected request with `Content-Type: application/json`",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body does not match",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/captures/{id}/messages": {
+      "post": {
+        "summary": "Write to the reviewer about a capture",
+        "description": "The reviewer's reply is added to the capture's `messages`; a `capture` event announces it.",
+        "operationId": "sendMessage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "The reviewer will read it"
+          },
+          "400": {
+            "description": "`id` is not a UUID, or the message is empty",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong key"
+          },
+          "403": {
+            "description": "Only the user writes to the reviewer",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown capture",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No reviewer is configured",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Expected request with `Content-Type: application/json`",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body does not match",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/items": {
+      "get": {
+        "summary": "The items dated between two days",
+        "description": "Active or done, by date then time (items without a time first).",
+        "operationId": "listItems",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "description": "First day.",
+            "required": true,
+            "schema": {
+              "description": "First day.",
+              "type": "string",
+              "format": "date"
+            },
+            "style": "form"
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "description": "Last day, included.",
+            "required": true,
+            "schema": {
+              "description": "Last day, included.",
+              "type": "string",
+              "format": "date"
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ItemRecord"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A date is invalid, or the range is empty or over 366 days",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong key"
+          }
+        }
+      }
+    },
+    "/api/items/{id}": {
+      "put": {
+        "summary": "Replace the content of an item",
+        "operationId": "updateItem",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "An item and where it stands.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`id` is not a number",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong key"
+          },
+          "404": {
+            "description": "Unknown item",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The user changed this item, agents can no longer modify it",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Expected request with `Content-Type: application/json`",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body does not match",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/items/{id}/complete": {
+      "post": {
+        "summary": "Mark an item as done",
+        "operationId": "completeItem",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "An item and where it stands.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`id` is not a number",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong key"
+          },
+          "404": {
+            "description": "Unknown item",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The user changed this item, agents can no longer modify it",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Expected request with `Content-Type: application/json`",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body does not match",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/items/{id}/cancel": {
+      "post": {
+        "summary": "Cancel an item",
+        "operationId": "cancelItem",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "An item and where it stands.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`id` is not a number",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong key"
+          },
+          "404": {
+            "description": "Unknown item",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The user changed this item, agents can no longer modify it",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Expected request with `Content-Type: application/json`",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body does not match",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/items/{id}/reopen": {
+      "post": {
+        "summary": "Make a closed item active again",
+        "operationId": "reopenItem",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "An item and where it stands.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`id` is not a number",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong key"
+          },
+          "404": {
+            "description": "Unknown item",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The user changed this item, agents can no longer modify it",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Expected request with `Content-Type: application/json`",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body does not match",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reviews/run": {
+      "post": {
+        "summary": "Review the pending captures now instead of waiting for the next batch",
+        "operationId": "runReview",
+        "responses": {
+          "202": {
+            "description": "The review starts"
+          },
+          "401": {
+            "description": "Missing or wrong key"
+          }
+        }
+      }
+    },
+    "/api/reviewer": {
+      "get": {
+        "summary": "Whether a reviewer is set up, and what it is doing",
+        "operationId": "getReviewer",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewerStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong key"
+          }
+        }
+      }
+    },
+    "/api/reviews/{id}": {
+      "get": {
+        "summary": "A review, with its captures",
+        "operationId": "getReview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A review with its captures.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewBatch"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`id` is not a number",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong key"
+          },
+          "404": {
+            "description": "Unknown review",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/now": {
+      "get": {
+        "summary": "What is left to do, grouped by when",
+        "operationId": "getNow",
+        "responses": {
+          "200": {
+            "description": "What is left to do, grouped by when.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Now"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong key"
+          }
+        }
+      }
+    },
+    "/api/events": {
+      "get": {
+        "summary": "Live updates, as server-sent events",
+        "description": "Announces every change, so clients reload what they show instead of polling. Each event has a name and JSON data:\n\n- `capture`, `{\"type\": \"capture\", \"id\": \"58925cdd-1c5e-4a22-98b5-785da604a823\"}`: the status, transcript, question, messages or journal of a capture changed.\n- `item`, `{\"type\": \"item\", \"id\": 72, \"capture_id\": \"58925cdd-1c5e-4a22-98b5-785da604a823\"}`: an item was created or changed. `capture_id` may be `null`.\n- `review`, `{\"type\": \"review\", \"id\": 6}`: a review started or ended.\n- `resync`, `{}`: the client was too slow and missed events, it should reload everything.\n\nComment lines keep the connection open. Reconnect when the stream ends.",
+        "operationId": "streamEvents",
+        "responses": {
+          "200": {
+            "description": "A stream that ends when the server stops",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong key"
+          }
+        }
+      }
+    },
+    "/api/schema/item": {
+      "get": {
+        "summary": "The JSON schema of an item, for agents",
+        "operationId": "getItemSchema",
+        "responses": {
+          "200": {
+            "description": "The JSON schema of an item.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemSchema"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong key"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "key": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "`KOUN_API_KEY` (the user) or `KOUN_AGENT_API_KEY` (an agent)."
+      }
+    },
+    "schemas": {
+      "Actor": {
+        "description": "Who made a change. Derived from the credentials of the request, never declared by the caller.\n\n- `agent`: An agent executing a task (through Paperclip, for now).",
+        "type": "string",
+        "enum": [
+          "classifier",
+          "reviewer",
+          "user",
+          "agent"
+        ]
+      },
+      "Capture": {
+        "description": "A voice message.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recorded_at": {
+            "description": "With the offset of the device.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "audio_mime": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CaptureStatus"
+          },
+          "transcript": {
+            "type": "string",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          },
+          "review_id": {
+            "description": "The review the capture is part of, `null` until then.",
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "question": {
+            "description": "A question the reviewer could not settle alone.",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "recorded_at",
+          "received_at",
+          "audio_mime",
+          "status",
+          "transcript",
+          "error",
+          "review_id",
+          "question"
+        ]
+      },
+      "CaptureDetail": {
+        "description": "A capture with its items and its history, each oldest first.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recorded_at": {
+            "description": "With the offset of the device.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "audio_mime": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CaptureStatus"
+          },
+          "transcript": {
+            "type": "string",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          },
+          "review_id": {
+            "description": "The review the capture is part of, `null` until then.",
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "question": {
+            "description": "A question the reviewer could not settle alone.",
+            "type": "string",
+            "nullable": true
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemRecord"
+            }
+          },
+          "changes": {
+            "description": "History of the items.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemChange"
+            }
+          },
+          "events": {
+            "description": "History of the capture.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaptureEvent"
+            }
+          },
+          "messages": {
+            "description": "The conversation with the reviewer.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaptureMessage"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "recorded_at",
+          "received_at",
+          "audio_mime",
+          "status",
+          "transcript",
+          "error",
+          "review_id",
+          "question",
+          "items",
+          "changes",
+          "events",
+          "messages"
+        ]
+      },
+      "CaptureEvent": {
+        "description": "An entry of the capture's history.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EventKind"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "description": "Free-form, for debugging.",
+            "type": "object",
+            "additionalProperties": true,
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "kind",
+          "message",
+          "data"
+        ]
+      },
+      "CaptureMessage": {
+        "description": "A message of the conversation on a capture.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "author": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "question": {
+            "description": "It asks the user something.",
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          },
+          "review_id": {
+            "description": "The user's messages: the review that read it, `null` until then. The others: the review that wrote it.",
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "author",
+          "question",
+          "text",
+          "review_id"
+        ]
+      },
+      "CaptureStatus": {
+        "description": "- `received`: Waiting to be processed.\n- `done`: Processed. The review may still change this, e.g. back to `needs_review` when it asks a question.\n- `needs_review`: A question is open, an item has a doubt, or nothing was found yet.\n- `failed`: `error` says why.",
+        "type": "string",
+        "enum": [
+          "transcribing",
+          "classifying",
+          "received",
+          "done",
+          "needs_review",
+          "failed"
+        ]
+      },
+      "CaptureSummary": {
+        "description": "A capture with its items.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recorded_at": {
+            "description": "With the offset of the device.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "audio_mime": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CaptureStatus"
+          },
+          "transcript": {
+            "type": "string",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          },
+          "review_id": {
+            "description": "The review the capture is part of, `null` until then.",
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "question": {
+            "description": "A question the reviewer could not settle alone.",
+            "type": "string",
+            "nullable": true
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemRecord"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "recorded_at",
+          "received_at",
+          "audio_mime",
+          "status",
+          "transcript",
+          "error",
+          "review_id",
+          "question",
+          "items"
+        ]
+      },
+      "ChangeAction": {
+        "type": "string",
+        "enum": [
+          "created",
+          "updated",
+          "completed",
+          "cancelled",
+          "reopened"
+        ]
+      },
+      "ComplexItem": {
+        "description": "A task for an agent (research, writing, changing a document, several steps). Only the reviewer\ncreates them; they are then handed to the task runner.",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "complex"
+            ]
+          },
+          "excerpt": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "instructions": {
+            "description": "Complete instructions for an agent that will not hear the audio.",
+            "type": "string"
+          },
+          "doubt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "type",
+          "excerpt",
+          "title",
+          "instructions",
+          "doubt"
+        ]
+      },
+      "CreatedItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "DoneItem": {
+        "description": "An item done, with who completed it, and when.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "capture_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ItemKind"
+          },
+          "item": {
+            "$ref": "#/components/schemas/Item"
+          },
+          "doubt": {
+            "description": "What is uncertain, `null` when sure.",
+            "type": "string",
+            "nullable": true
+          },
+          "state": {
+            "$ref": "#/components/schemas/ItemState"
+          },
+          "user_locked": {
+            "description": "The user changed it: agents can no longer modify it.",
+            "type": "boolean"
+          },
+          "task_ref": {
+            "description": "Reference of the task given to the task runner (e.g. a Paperclip issue), for agent tasks.",
+            "type": "string",
+            "nullable": true
+          },
+          "due_date": {
+            "description": "Local day the item is due: a todo's deadline, the day of a reminder or an event.",
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "due_time": {
+            "description": "Local time the item is due, \"13:30\".",
+            "type": "string",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completed_by": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "completed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "capture_id",
+          "kind",
+          "item",
+          "doubt",
+          "state",
+          "user_locked",
+          "task_ref",
+          "due_date",
+          "due_time",
+          "created_at",
+          "updated_at",
+          "completed_by",
+          "completed_at"
+        ]
+      },
+      "EventItem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "event"
+            ]
+          },
+          "excerpt": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche) [0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "example": "vendredi 2027-01-01"
+          },
+          "time": {
+            "description": "Start time, null for all-day events.",
+            "type": "string",
+            "pattern": "^[0-9]{2}:[0-9]{2}$",
+            "nullable": true,
+            "example": "14:30"
+          },
+          "duration_minutes": {
+            "type": "integer",
+            "minimum": 0,
+            "nullable": true
+          },
+          "location": {
+            "type": "string",
+            "nullable": true
+          },
+          "doubt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "type",
+          "excerpt",
+          "title",
+          "date",
+          "time",
+          "duration_minutes",
+          "location",
+          "doubt"
+        ]
+      },
+      "EventKind": {
+        "type": "string",
+        "enum": [
+          "received",
+          "transcribed",
+          "classified",
+          "action",
+          "error"
+        ]
+      },
+      "Insistence": {
+        "description": "- `low`: Only shown in lists and the daily brief.\n- `normal`: Notification repeated until handled.\n- `important`: Appointments, birthdays, anything costly to miss.",
+        "type": "string",
+        "enum": [
+          "low",
+          "normal",
+          "important"
+        ]
+      },
+      "Item": {
+        "description": "What koun understood. Dates are local, written with their French weekday.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/TodoItem"
+          },
+          {
+            "$ref": "#/components/schemas/ReminderItem"
+          },
+          {
+            "$ref": "#/components/schemas/EventItem"
+          },
+          {
+            "$ref": "#/components/schemas/NoteItem"
+          },
+          {
+            "$ref": "#/components/schemas/ComplexItem"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "todo": "#/components/schemas/TodoItem",
+            "reminder": "#/components/schemas/ReminderItem",
+            "event": "#/components/schemas/EventItem",
+            "note": "#/components/schemas/NoteItem",
+            "complex": "#/components/schemas/ComplexItem"
+          }
+        }
+      },
+      "ItemChange": {
+        "description": "An entry of an item's history.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "item_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "action": {
+            "$ref": "#/components/schemas/ChangeAction"
+          },
+          "item": {
+            "description": "The item after the change, when it was created or updated.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Item"
+              }
+            ],
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "item_id",
+          "at",
+          "actor",
+          "action",
+          "item",
+          "reason"
+        ]
+      },
+      "ItemInput": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/Item"
+          },
+          "reason": {
+            "description": "Why, for the item's history.",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "item"
+        ]
+      },
+      "ItemKind": {
+        "type": "string",
+        "enum": [
+          "todo",
+          "reminder",
+          "event",
+          "note",
+          "complex"
+        ]
+      },
+      "ItemRecord": {
+        "description": "An item and where it stands.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "capture_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ItemKind"
+          },
+          "item": {
+            "$ref": "#/components/schemas/Item"
+          },
+          "doubt": {
+            "description": "What is uncertain, `null` when sure.",
+            "type": "string",
+            "nullable": true
+          },
+          "state": {
+            "$ref": "#/components/schemas/ItemState"
+          },
+          "user_locked": {
+            "description": "The user changed it: agents can no longer modify it.",
+            "type": "boolean"
+          },
+          "task_ref": {
+            "description": "Reference of the task given to the task runner (e.g. a Paperclip issue), for agent tasks.",
+            "type": "string",
+            "nullable": true
+          },
+          "due_date": {
+            "description": "Local day the item is due: a todo's deadline, the day of a reminder or an event.",
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "due_time": {
+            "description": "Local time the item is due, \"13:30\".",
+            "type": "string",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "capture_id",
+          "kind",
+          "item",
+          "doubt",
+          "state",
+          "user_locked",
+          "task_ref",
+          "due_date",
+          "due_time",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "ItemSchema": {
+        "description": "The JSON schema of an item.",
+        "type": "object",
+        "additionalProperties": true
+      },
+      "ItemState": {
+        "type": "string",
+        "enum": [
+          "active",
+          "done",
+          "cancelled"
+        ]
+      },
+      "MessageInput": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "NoteItem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "note"
+            ]
+          },
+          "excerpt": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "content": {
+            "description": "The information to remember, rewritten clearly and completely.",
+            "type": "string"
+          },
+          "tags": {
+            "description": "People, places or topics this is about.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "doubt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "type",
+          "excerpt",
+          "title",
+          "content",
+          "tags",
+          "doubt"
+        ]
+      },
+      "Now": {
+        "description": "What is left to do, grouped by when.",
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "time": {
+            "description": "Local time, \"10:30\".",
+            "type": "string"
+          },
+          "questions": {
+            "description": "Open questions of the reviewer, oldest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpenQuestion"
+            }
+          },
+          "overdue": {
+            "description": "Todos and reminders due before today and still open.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemRecord"
+            }
+          },
+          "today": {
+            "description": "Due today, past times included.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemRecord"
+            }
+          },
+          "upcoming": {
+            "description": "From tomorrow to `upcoming_until` included.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemRecord"
+            }
+          },
+          "upcoming_until": {
+            "type": "string",
+            "format": "date"
+          },
+          "important_later": {
+            "description": "Important items after `upcoming_until`, however far.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemRecord"
+            }
+          },
+          "later_count": {
+            "description": "How many other items come after `upcoming_until` (the agenda shows them).",
+            "type": "integer",
+            "minimum": 0
+          },
+          "undated": {
+            "description": "Todos without a date, oldest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemRecord"
+            }
+          },
+          "agents": {
+            "description": "Tasks for agents, oldest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemRecord"
+            }
+          },
+          "done_today": {
+            "description": "Done today, most recent first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DoneItem"
+            }
+          }
+        },
+        "required": [
+          "date",
+          "time",
+          "questions",
+          "overdue",
+          "today",
+          "upcoming",
+          "upcoming_until",
+          "important_later",
+          "later_count",
+          "undated",
+          "agents",
+          "done_today"
+        ]
+      },
+      "OpenQuestion": {
+        "description": "A question of the reviewer waiting for the user.",
+        "type": "object",
+        "properties": {
+          "capture_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "question": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "capture_id",
+          "recorded_at",
+          "question"
+        ]
+      },
+      "QuestionInput": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "description": "`null` clears the question.",
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "ReasonInput": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "description": "Why, for the item's history.",
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "ReminderItem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "reminder"
+            ]
+          },
+          "excerpt": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "at": {
+            "description": "When to notify.",
+            "type": "string",
+            "pattern": "^(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche) [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$",
+            "example": "vendredi 2027-01-01 13:30"
+          },
+          "insistence": {
+            "$ref": "#/components/schemas/Insistence"
+          },
+          "doubt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "type",
+          "excerpt",
+          "title",
+          "at",
+          "insistence",
+          "doubt"
+        ]
+      },
+      "ReviewBatch": {
+        "description": "A review with its captures.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReviewStatus"
+          },
+          "reviewer": {
+            "type": "string"
+          },
+          "external_ref": {
+            "type": "string",
+            "nullable": true
+          },
+          "summary": {
+            "type": "string",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          },
+          "completed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "reasoning": {
+            "description": "The reviewer's thinking, when it shares it.",
+            "type": "string",
+            "nullable": true
+          },
+          "output": {
+            "description": "The reviewer's answer as written.",
+            "type": "string",
+            "nullable": true
+          },
+          "captures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewCapture"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "status",
+          "reviewer",
+          "external_ref",
+          "summary",
+          "error",
+          "completed_at",
+          "reasoning",
+          "output",
+          "captures"
+        ]
+      },
+      "ReviewCapture": {
+        "description": "A capture of a review.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recorded_at": {
+            "description": "With the offset of the device.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "audio_mime": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CaptureStatus"
+          },
+          "transcript": {
+            "type": "string",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          },
+          "review_id": {
+            "description": "The review the capture is part of, `null` until then.",
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "question": {
+            "description": "A question the reviewer could not settle alone.",
+            "type": "string",
+            "nullable": true
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemRecord"
+            }
+          },
+          "changes": {
+            "description": "What happened to its items, oldest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ItemChange"
+            }
+          },
+          "messages": {
+            "description": "The conversation with the user, oldest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaptureMessage"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "recorded_at",
+          "received_at",
+          "audio_mime",
+          "status",
+          "transcript",
+          "error",
+          "review_id",
+          "question",
+          "items",
+          "changes",
+          "messages"
+        ]
+      },
+      "ReviewStatus": {
+        "description": "- `submitted`: Being reviewed.",
+        "type": "string",
+        "enum": [
+          "done",
+          "failed",
+          "submitted"
+        ]
+      },
+      "ReviewerStatus": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "description": "Whether a reviewer is configured at all.",
+            "type": "boolean"
+          },
+          "waiting": {
+            "description": "Captures waiting for the next batch.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "running": {
+            "description": "Whether a batch is being reviewed right now.",
+            "type": "boolean"
+          },
+          "interval_minutes": {
+            "description": "Time between two batches.",
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "enabled",
+          "waiting",
+          "running",
+          "interval_minutes"
+        ]
+      },
+      "TodoItem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "todo"
+            ]
+          },
+          "excerpt": {
+            "description": "Exact words of the transcript this item comes from.",
+            "type": "string"
+          },
+          "title": {
+            "description": "Short and imperative, e.g. \"Appeler le garage\".",
+            "type": "string"
+          },
+          "due": {
+            "description": "Deadline, if one was said.",
+            "type": "string",
+            "pattern": "^(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche) [0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "nullable": true,
+            "example": "vendredi 2027-01-01"
+          },
+          "doubt": {
+            "description": "Null when sure. Otherwise, what is ambiguous.",
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "type",
+          "excerpt",
+          "title",
+          "due",
+          "doubt"
+        ]
+      }
+    }
+  },
+  "security": [
+    {
+      "key": []
+    }
+  ]
+}
