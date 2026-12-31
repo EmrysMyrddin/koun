@@ -13,3 +13,12 @@
 /ios/KounCore/.swiftpm
 /ios/build
 xcuserdata/
+
+# Android
+/android/local.properties
+/android/.gradle
+/android/.kotlin
+/android/build
+/android/*/build
+/android/.idea
+*.iml

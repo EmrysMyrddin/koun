@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The server is plain http at home, on an address the app only learns at setup: like iOS's
+     NSAllowsLocalNetworking, cleartext is allowed. HTTPS servers are unaffected. -->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config
+        cleartextTrafficPermitted="true"
+        tools:ignore="InsecureBaseConfiguration" />
+</network-security-config>
