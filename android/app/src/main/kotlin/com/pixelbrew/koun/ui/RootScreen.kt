@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pixelbrew.koun.model.PlanStore
 import com.pixelbrew.koun.model.Recorder
 import com.pixelbrew.koun.model.ServerSetup
 import kotlinx.coroutines.delay
@@ -66,6 +67,7 @@ fun RootScreen() {
     var tab by rememberSaveable { mutableStateOf(AppTab.Now) }
     val linkMessage by ServerSetup.linkMessage.collectAsStateWithLifecycle()
     val recordError by Recorder.error.collectAsStateWithLifecycle()
+    val actionError by PlanStore.actionError.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
     var toast by remember { mutableStateOf<String?>(null) }
@@ -107,11 +109,14 @@ fun RootScreen() {
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             when (tab) {
+                AppTab.Now -> NowScreen(onShowAgenda = { tab = AppTab.Agenda })
                 AppTab.Settings -> SettingsScreen()
                 else -> Text(tab.title, Modifier.align(Alignment.Center))
             }
         }
     }
+
+    CelebrationLayer()
 
     Box(Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.TopCenter) {
         AnimatedVisibility(
@@ -127,6 +132,15 @@ fun RootScreen() {
                 }
             }
         }
+    }
+
+    actionError?.let { text ->
+        AlertDialog(
+            onDismissRequest = { PlanStore.actionError.value = null },
+            confirmButton = { TextButton(onClick = { PlanStore.actionError.value = null }) { Text("OK") } },
+            title = { Text("Action impossible") },
+            text = { Text(text) },
+        )
     }
 
     linkMessage?.let { text ->

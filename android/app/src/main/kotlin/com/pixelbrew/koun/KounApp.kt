@@ -3,11 +3,13 @@ package com.pixelbrew.koun
 import android.app.Application
 import com.pixelbrew.koun.core.CaptureStore
 import com.pixelbrew.koun.model.CaptureLibrary
+import com.pixelbrew.koun.model.PlanStore
 import com.pixelbrew.koun.model.Recorder
 import com.pixelbrew.koun.model.ServerSettings
 import com.pixelbrew.koun.model.Uploader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -27,6 +29,9 @@ class KounApp : Application() {
             Recorder.recoverInterrupted()
             withContext(Dispatchers.IO) { library.purgeConfirmed() }
             Uploader.sync(this@KounApp)
+        }
+        scope.launch {
+            settings.config.drop(1).collect { PlanStore.serverChanged() }
         }
     }
 
