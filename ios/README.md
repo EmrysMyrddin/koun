@@ -30,11 +30,35 @@ asking: `-KounSetup "koun://setup?url=…&key=…"` connects, `-KounTab agenda|c
 cd ios/KounCore && swift test
 ```
 
+### The API client
+
+The requests and response types come from the server's OpenAPI document, `server/openapi.json`, through
+Apple's [swift-openapi-generator](https://github.com/apple/swift-openapi-generator). The generated code is
+committed in `KounCore/Sources/KounCore/Generated/`: Xcode's build plugin cannot run it, because the
+iPhone app embeds the watch app and builds `KounCore` for both, which makes two plugin runs write the
+same files. After a change to the schema, regenerate and commit:
+
+```sh
+ios/KounCore/generate.sh
+```
+
+It builds the generator's command line (pinned in `KounCore/Generator/Package.swift`) the first time,
+which takes a minute or two. `swift test` regenerates into a temporary folder and fails if the committed
+code differs. The settings are in `KounCore/openapi-generator-config.yaml`.
+
+The generated types stay internal to `KounCore`. `KounClient` calls the generated client and maps its
+answers to the app's types (`Payloads.swift`), so a server change that breaks the contract breaks the
+build there. The schema's enums are replaced with the app's own (`typeOverrides`), which keep a value
+they don't know instead of failing the whole response, and `Item` with `LenientItem`, which does the
+same for an item of a new type: an older app keeps working with a newer server. Three requests stay hand-written: the upload (a background
+`URLSession` only uploads from a file), the live updates (`GET /api/events`, server-sent events) and
+the audio download.
+
 ## Layout
 
 | Path | What |
 |---|---|
-| `KounCore/` | Shared by the iPhone and the watch: API types and client (live updates included), calendar days and French dates as the dashboard writes them, local capture store, upload preparation and retry policy, audio compression, watch transfer format. |
+| `KounCore/` | Shared by the iPhone and the watch: API types and client (generated, see above; live updates included), calendar days and French dates as the dashboard writes them, local capture store, upload preparation and retry policy, audio compression, watch transfer format. |
 | `Koun/` | The iPhone app, with the dashboard's pages as tabs: Maintenant, Agenda (6-week grid or a week, a day in a sheet), Captures and a capture's page; plus the recorder, background uploader, settings, App Intents. `PlanStore` keeps what is shown up to date with the server's live updates. |
 | `Shared/` | Compiled into the app and the widget extension: the capture intents and the Live Activity's attributes. |
 | `KounWidgets/` | Widget extension: the "Capturer" control (Control Center, Lock Screen, Action button) and the recording Live Activity. |
