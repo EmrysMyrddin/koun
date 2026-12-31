@@ -50,9 +50,11 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.pixelbrew.koun.KounApp
+import com.pixelbrew.koun.core.LocalCapture
 import com.pixelbrew.koun.core.ServerConfig
 import com.pixelbrew.koun.model.LocalNetwork
 import com.pixelbrew.koun.model.ServerSetup
+import com.pixelbrew.koun.model.Uploader
 import com.pixelbrew.koun.model.SetupMessage
 import kotlinx.coroutines.launch
 
@@ -191,7 +193,30 @@ fun SettingsScreen() {
                 shown != null -> Footer(shown.text, color = if (shown.ok) Koun.colors.ok else Koun.colors.danger)
             }
             LocalNetworkNotice(config?.baseUrl)
+            Uploads()
         }
+    }
+}
+
+@Composable
+private fun Uploads() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val local by KounApp.instance.library.local.collectAsStateWithLifecycle()
+    val pending = local.filter { it.state == LocalCapture.State.Pending }
+
+    SectionHeader("Envois")
+    ListItem(
+        headlineContent = { Text("En attente d'envoi") },
+        trailingContent = { Text("${pending.size}", style = MaterialTheme.typography.bodyLarge) },
+    )
+    pending.firstNotNullOfOrNull { it.lastError }?.let { Footer(it) }
+    TextButton(
+        onClick = { scope.launch { Uploader.sync(context, now = true) } },
+        enabled = pending.isNotEmpty(),
+        modifier = Modifier.padding(horizontal = 4.dp),
+    ) {
+        Text("Tout renvoyer maintenant")
     }
 }
 

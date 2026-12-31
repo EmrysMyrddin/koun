@@ -50,6 +50,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.process)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.work.runtime)
     implementation(libs.tink.android)
     implementation(libs.play.services.code.scanner)
     // The code scanner brings Fragment 1.0, too old for the activity result API.

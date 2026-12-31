@@ -3,6 +3,7 @@ package com.pixelbrew.koun.core
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.Duration
@@ -85,7 +86,11 @@ class CaptureStore(val directory: File) {
     fun save(capture: LocalCapture) {
         directory.mkdirs()
         val temporary = File(directory, ".${capture.id}.json.tmp")
-        temporary.writeText(json.encodeToString(LocalCapture.serializer(), capture))
+        // On disk before the rename: a crash must not leave an empty file in its place.
+        FileOutputStream(temporary).use { output ->
+            output.write(json.encodeToString(LocalCapture.serializer(), capture).toByteArray())
+            output.fd.sync()
+        }
         Files.move(temporary.toPath(), metadataFile(capture.id).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     }
 

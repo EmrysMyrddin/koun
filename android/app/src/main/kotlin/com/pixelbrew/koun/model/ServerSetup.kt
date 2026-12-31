@@ -18,7 +18,7 @@ object ServerSetup {
     /** What the last `koun://setup` link gave, for the alert of the main screen. */
     val linkMessage = MutableStateFlow<String?>(null)
 
-    /** Saves the server and the key, then checks them. */
+    /** Saves the server and the key, then checks them. Uploads waiting out a back-off start again. */
     suspend fun connect(config: ServerConfig): SetupMessage {
         val app = KounApp.instance
         try {
@@ -26,7 +26,13 @@ object ServerSetup {
         } catch (error: Exception) {
             return SetupMessage("Impossible d'enregistrer la clé : ${error.message}", false)
         }
-        if (!LocalNetwork.ensure(app, config.baseUrl)) return SetupMessage("Réglages enregistrés. ${LocalNetwork.DENIED}", false)
+        val message = check(config)
+        Uploader.sync(app, now = true)
+        return message
+    }
+
+    private suspend fun check(config: ServerConfig): SetupMessage {
+        if (!LocalNetwork.ensure(KounApp.instance, config.baseUrl)) return SetupMessage("Réglages enregistrés. ${LocalNetwork.DENIED}", false)
         return try {
             KounClient(config).captures()
             SetupMessage("Connecté à ${config.baseUrl.toHttpUrl().host}.", true)
