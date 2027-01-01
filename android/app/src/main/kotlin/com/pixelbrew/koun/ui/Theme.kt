@@ -5,7 +5,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material3.MaterialTheme
@@ -101,7 +101,7 @@ val ItemKind.icon: ImageVector
         ItemKind.event -> Icons.Outlined.CalendarMonth
         ItemKind.note -> Icons.Outlined.Psychology
         ItemKind.complex -> Icons.Outlined.AutoAwesome
-        ItemKind.unknown_default_open_api -> Icons.Outlined.HelpOutline
+        ItemKind.unknown_default_open_api -> Icons.AutoMirrored.Outlined.HelpOutline
     }
 
 /** The kind's name where there is room for it: "Tâche pour les agents". */

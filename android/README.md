@@ -26,6 +26,30 @@ mise exec -- ./gradlew :core:test :app:assembleDebug :app:lintDebug
 
 The APK is in `app/build/outputs/apk/debug/`.
 
+### A release build
+
+For everyday use, install a release build: signed with your own key, not debuggable, and installable
+without the phone's developer options. The key stays out of the repo, in
+`~/.android/koun-release.jks`, with its passwords in `~/.android/koun-release.properties`
+(`storeFile`, `storePassword`, `keyAlias`, `keyPassword`; another file can be given with
+`-Pkoun.signing=<path>`). Without that file, the release build comes out unsigned. To create them:
+
+```sh
+mise exec -- keytool -genkeypair -keystore ~/.android/koun-release.jks -storetype PKCS12 -alias koun \
+  -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Koun"
+```
+
+Then `mise exec -- ./gradlew :app:assembleRelease` writes `app/build/outputs/apk/release/app-release.apk`.
+Copy it to the phone (file transfer, Drive, email), open it and allow installing from that app when asked.
+Every update must be signed with the same key, and have a higher `versionCode` (`app/build.gradle.kts`):
+keep a copy of both files somewhere safe. A phone that has the debug build must uninstall it first.
+
+Android is rolling out developer verification in 2027: an APK from a developer Google does not know will
+no longer install on certified phones, except over `adb` or through a setting under the developer
+options. Registering the package name and the key's SHA-256
+(`apksigner verify --print-certs app-release.apk`) in the Android Developer Console, with a free
+"limited distribution" account (up to 50 devices), keeps installs and updates working.
+
 ### The API client
 
 `core` generates the client from the server's schema, [`server/openapi.json`](../server/openapi.json), at

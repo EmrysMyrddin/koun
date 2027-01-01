@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -18,9 +20,27 @@ android {
         versionName = "0.1.0"
     }
 
+    // The release key stays out of the repo: ~/.android/koun-release.properties, or the file given with
+    // -Pkoun.signing=<path> (storeFile, storePassword, keyAlias, keyPassword). Without it, the release is unsigned.
+    val signing = file(
+        providers.gradleProperty("koun.signing").getOrElse("${System.getProperty("user.home")}/.android/koun-release.properties"),
+    )
+    signingConfigs {
+        if (signing.exists()) {
+            val properties = Properties().apply { signing.inputStream().use(::load) }
+            create("release") {
+                storeFile = file(properties.getProperty("storeFile"))
+                storePassword = properties.getProperty("storePassword")
+                keyAlias = properties.getProperty("keyAlias")
+                keyPassword = properties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
