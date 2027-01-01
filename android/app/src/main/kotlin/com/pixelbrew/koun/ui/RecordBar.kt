@@ -49,8 +49,12 @@ fun RecordBar() {
     val capture by Recorder.capture.collectAsStateWithLifecycle()
     var level by remember { mutableFloatStateOf(0f) }
     var elapsed by remember { mutableLongStateOf(0L) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) Recorder.toggle(context) else Recorder.error.value = Recorder.MICROPHONE_DENIED
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            Recorder.toggle(context)
+        } else {
+            Recorder.error.value = Recorder.MICROPHONE_DENIED
+        }
     }
 
     LaunchedEffect(capture) {
@@ -68,11 +72,8 @@ fun RecordBar() {
             Modifier
                 .fillMaxWidth()
                 .clickable {
-                    if (recording || context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                        Recorder.toggle(context)
-                    } else {
-                        permission.launch(Manifest.permission.RECORD_AUDIO)
-                    }
+                    val ask = if (recording) emptyArray() else Recorder.permissionsToAsk(context)
+                    if (ask.isEmpty()) Recorder.toggle(context) else permissions.launch(ask)
                 }
                 .semantics { contentDescription = if (recording) "Arrêter" else "Enregistrer" }
                 .padding(horizontal = 16.dp, vertical = 10.dp),

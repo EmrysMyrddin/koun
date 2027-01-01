@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_capture"
+        android:shortcutId="capture"
+        android:shortcutLongLabel="@string/capture_long"
+        android:shortcutShortLabel="@string/capture_short">
+        <intent
+            android:action="com.pixelbrew.koun.CAPTURE"
+            android:targetClass="com.pixelbrew.koun.capture.CaptureActivity"
+            android:targetPackage="com.pixelbrew.koun" />
+    </shortcut>
+</shortcuts>

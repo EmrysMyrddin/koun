@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Koun</string>
+    <string name="capture_short">Capturer</string>
+    <string name="capture_long">Enregistrer un message</string>
+    <string name="capture_widget_description">Enregistre une pensée. Appuyez à nouveau pour arrêter.</string>
 </resources>

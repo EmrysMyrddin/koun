@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import com.pixelbrew.koun.KounApp
 import com.pixelbrew.koun.core.LocalCapture
 import kotlinx.coroutines.CompletableDeferred
@@ -39,6 +40,7 @@ class RecorderException(message: String) : Exception(message)
 object Recorder {
     const val MICROPHONE_DENIED = "Koun n'a pas accès au micro. Autorisez-le dans les réglages de l'app."
     private const val TAG = "Recorder"
+    private const val NOTIFICATIONS_ASKED = "notifications.asked"
 
     private val app get() = KounApp.instance
 
@@ -76,6 +78,30 @@ object Recorder {
                 }
             }
         }
+    }
+
+    /**
+     * What to ask before recording: the microphone, and notifications the first time, without which the
+     * recording's notification and its "Arrêter" stay hidden. Counts them as asked.
+     */
+    fun permissionsToAsk(context: Context): Array<String> {
+        val prefs = context.getSharedPreferences("recorder", Context.MODE_PRIVATE)
+        fun missing(permission: String) = context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
+        val permissions = mutableListOf<String>()
+        if (missing(Manifest.permission.RECORD_AUDIO)) permissions += Manifest.permission.RECORD_AUDIO
+        if (Build.VERSION.SDK_INT >= 33 && missing(Manifest.permission.POST_NOTIFICATIONS) && !prefs.getBoolean(NOTIFICATIONS_ASKED, false)) {
+            permissions += Manifest.permission.POST_NOTIFICATIONS
+            prefs.edit { putBoolean(NOTIFICATIONS_ASKED, true) }
+        }
+        return permissions.toTypedArray()
+    }
+
+    /** Starts recording and waits for the microphone: why it could not start, or null. */
+    suspend fun begin(context: Context): String? = try {
+        start(context)
+        null
+    } catch (failure: RecorderException) {
+        failure.message
     }
 
     /** The input level, 0…1, since the last call. */

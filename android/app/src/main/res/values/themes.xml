@@ -4,6 +4,15 @@
         <item name="android:windowBackground">@color/background</item>
     </style>
 
+    <!-- Records from the tile, the widget or the shortcut, without showing anything. -->
+    <style name="Theme.Koun.Transparent" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+
     <color name="accent">#4353D9</color>
     <color name="background">#FFFBFF</color>
 </resources>
