@@ -7,3 +7,5 @@
 - [API](api.md) — the rules of the API, for the app, agents and scripts. Its routes and types are in the
   OpenAPI document, [`server/openapi.json`](../server/openapi.json).
 - [iOS app hand-off](ios-app.md) — what the app must do, phase by phase.
+- [Android app](../android/README.md) — building it, running it on the emulator or a phone, and how it
+  works.

@@ -17,6 +17,7 @@ Everything runs locally: the models are served by [llama-swap](https://github.co
   what the user changed, agents can no longer touch.
 - `agent/AGENTS.md` — instructions of the agent executing tasks.
 - `ios/` — the iPhone and Apple Watch apps ([how they work](ios/README.md)).
+- `android/` — the Android app ([how it works](android/README.md)).
 - `docs/` — [how it works](docs/architecture.md), [configuration](docs/configuration.md),
   [API](docs/api.md), [iOS app hand-off](docs/ios-app.md).
 - `PLAN.md` — what is done and what comes next.
