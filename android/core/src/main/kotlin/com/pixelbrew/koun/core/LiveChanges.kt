@@ -66,28 +66,33 @@ object LiveChanges {
 
     /**
      * Event names for as long as it is collected, reconnecting after 1 s, 2 s… up to 30 s when the stream
-     * ends. Each reconnection sends [RESYNC], since events may have been missed in between.
+     * ends. Each connection starts with [RESYNC], since events may have been missed before it; [onLive] says
+     * whether the stream is open.
      */
-    fun follow(client: KounClient, maxDelayMillis: Long = 30_000): Flow<String> = flow {
+    fun follow(client: KounClient, maxDelayMillis: Long = 30_000, onLive: (Boolean) -> Unit = {}): Flow<String> = flow {
         var failures = 0
-        var opened = false
-        while (true) {
-            try {
-                connect(client).collect { name ->
-                    if (name == OPENED) {
-                        failures = 0
-                        if (opened) emit(RESYNC)
-                        opened = true
-                    } else {
-                        emit(name)
+        try {
+            while (true) {
+                try {
+                    connect(client).collect { name ->
+                        if (name == OPENED) {
+                            failures = 0
+                            onLive(true)
+                            emit(RESYNC)
+                        } else {
+                            emit(name)
+                        }
                     }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: KounException) {
                 }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: KounException) {
+                onLive(false)
+                failures += 1
+                delay(minOf(1_000L shl minOf(failures - 1, 5), maxDelayMillis))
             }
-            failures += 1
-            delay(minOf(1_000L shl minOf(failures - 1, 5), maxDelayMillis))
+        } finally {
+            onLive(false)
         }
     }
 }

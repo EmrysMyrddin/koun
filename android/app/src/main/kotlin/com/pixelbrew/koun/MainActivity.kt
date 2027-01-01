@@ -6,9 +6,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.pixelbrew.koun.model.LocalNetwork
+import com.pixelbrew.koun.model.PlanStore
 import com.pixelbrew.koun.model.ServerSetup
+import com.pixelbrew.koun.model.Uploader
 import com.pixelbrew.koun.ui.KounTheme
 import com.pixelbrew.koun.ui.RootScreen
 import kotlinx.coroutines.CompletableDeferred
@@ -37,6 +41,13 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (savedInstanceState == null) open(intent)
+        // Live updates while the app is in front, and what waits to be sent goes now.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch { Uploader.sync(this@MainActivity, now = true) }
+                PlanStore.listen()
+            }
+        }
     }
 
     override fun onDestroy() {

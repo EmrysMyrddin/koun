@@ -49,8 +49,10 @@ class ClientTest {
         server.enqueue(MockResponse.Builder().code(503).build())
         server.enqueue(stream("event: item\ndata: {\"type\":\"item\",\"id\":72,\"capture_id\":null}\n\n"))
 
-        val names = withTimeout(10_000) { LiveChanges.follow(client, maxDelayMillis = 50).take(3).toList() }
-        assertEquals(listOf("capture", LiveChanges.RESYNC, "item"), names)
+        val live = mutableListOf<Boolean>()
+        val names = withTimeout(10_000) { LiveChanges.follow(client, maxDelayMillis = 50) { live += it }.take(4).toList() }
+        assertEquals(listOf(LiveChanges.RESYNC, "capture", LiveChanges.RESYNC, "item"), names)
+        assertEquals(listOf(true, false, false, true, false), live)
         assertEquals("text/event-stream", server.takeRequest().headers["Accept"])
     }
 }

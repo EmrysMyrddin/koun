@@ -9,6 +9,7 @@ import com.pixelbrew.koun.api.models.Now
 import com.pixelbrew.koun.api.models.ReviewerStatus
 import com.pixelbrew.koun.core.KounClient
 import com.pixelbrew.koun.core.KounException
+import com.pixelbrew.koun.core.LiveChanges
 import com.pixelbrew.koun.core.Timing
 import com.pixelbrew.koun.core.daysTo
 import com.pixelbrew.koun.core.setting
@@ -21,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -174,6 +176,18 @@ object PlanStore {
             delay(300)
             while (settling > 0) delay(100)
             refreshAll()
+        }
+    }
+
+    /**
+     * Follows the server's changes for as long as it runs (while the app is in front), reconnecting when the
+     * connection drops, and starting over with a new server.
+     */
+    suspend fun listen() {
+        app.settings.config.collectLatest {
+            val client = client ?: return@collectLatest
+            // Each connection starts with a resync: what changed while not listening.
+            LiveChanges.follow(client) { isLive.value = it }.collect { scheduleRefresh() }
         }
     }
 
