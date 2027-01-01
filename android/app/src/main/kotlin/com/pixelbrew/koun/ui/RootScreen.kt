@@ -124,7 +124,7 @@ fun RootScreen() {
             val capture = opened[tab]
             Box(if (capture != null) Modifier.clearAndSetSemantics {} else Modifier) {
                 when (tab) {
-                    AppTab.Now -> NowScreen(onShowAgenda = { tab = AppTab.Agenda }, onOpenCapture = ::open)
+                    AppTab.Now -> NowScreen(onShowAgenda = { tab = AppTab.Agenda }, onOpenSettings = { tab = AppTab.Settings }, onOpenCapture = ::open)
                     AppTab.Agenda -> AgendaScreen(onOpenCapture = ::open)
                     AppTab.Captures -> CapturesScreen(onOpenCapture = ::open, onOpenSettings = { tab = AppTab.Settings })
                     AppTab.Settings -> SettingsScreen()

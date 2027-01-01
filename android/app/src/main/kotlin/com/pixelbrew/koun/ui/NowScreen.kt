@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material.icons.automirrored.outlined.HelpCenter
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
@@ -82,7 +83,7 @@ import kotlinx.coroutines.launch
 /** "Maintenant": the reviewer's questions, then what is left to do, in time order. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NowScreen(onShowAgenda: () -> Unit, onOpenCapture: ((String) -> Unit)? = null) {
+fun NowScreen(onShowAgenda: () -> Unit, onOpenSettings: () -> Unit, onOpenCapture: ((String) -> Unit)? = null) {
     val now by PlanStore.now.collectAsStateWithLifecycle()
     val error by PlanStore.nowError.collectAsStateWithLifecycle()
     val loadedAt by PlanStore.nowLoadedAt.collectAsStateWithLifecycle()
@@ -130,7 +131,7 @@ fun NowScreen(onShowAgenda: () -> Unit, onOpenCapture: ((String) -> Unit)? = nul
         ) {
             val plan = now
             if (plan == null) {
-                Placeholder(configured = config != null, error = error)
+                Placeholder(configured = config != null, error = error, onOpenSettings = onOpenSettings)
             } else {
                 val offline = if (error != null) loadedAt?.let { "Hors ligne · à jour à ${French.moment(it, clock.today)}" } else null
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -142,14 +143,24 @@ fun NowScreen(onShowAgenda: () -> Unit, onOpenCapture: ((String) -> Unit)? = nul
 }
 
 @Composable
-private fun Placeholder(configured: Boolean, error: String?) {
+private fun Placeholder(configured: Boolean, error: String?, onOpenSettings: () -> Unit) {
+    val scan = rememberSetupScan()
     Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
         when {
-            !configured -> Empty(
-                Icons.Outlined.QrCodeScanner,
-                "Serveur non configuré",
-                "Scannez le code du tableau de bord depuis l'onglet Réglages. Vos enregistrements restent sur le téléphone en attendant.",
-            )
+            !configured -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Empty(
+                    Icons.Outlined.QrCodeScanner,
+                    "Serveur non configuré",
+                    "Sur le tableau de bord, ouvrez « Connecter l'iPhone » et scannez son code. Vos enregistrements restent sur le téléphone en attendant.",
+                )
+                Spacer(Modifier.height(20.dp))
+                Button(onClick = scan) {
+                    Icon(Icons.Outlined.QrCodeScanner, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Scanner le code")
+                }
+                TextButton(onClick = onOpenSettings) { Text("Entrer l'adresse à la main") }
+            }
             error != null -> Empty(Icons.Outlined.WifiOff, "Serveur injoignable", error)
             else -> CircularProgressIndicator()
         }

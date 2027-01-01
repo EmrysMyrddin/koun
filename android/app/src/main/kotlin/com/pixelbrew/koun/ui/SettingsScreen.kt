@@ -46,9 +46,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.pixelbrew.koun.KounApp
 import com.pixelbrew.koun.core.LocalCapture
 import com.pixelbrew.koun.core.ServerConfig
@@ -105,19 +102,7 @@ fun SettingsScreen() {
         }
     }
 
-    fun scan() {
-        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).enableAutoZoom().build()
-        GmsBarcodeScanning.getClient(context, options).startScan()
-            .addOnSuccessListener { barcode ->
-                val scanned = barcode.rawValue?.let(ServerConfig::fromSetupLink)
-                if (scanned == null) {
-                    message = SetupMessage("Ce n'est pas un code Koun. Visez celui de « Connecter l'iPhone ».", false)
-                } else {
-                    connect(scanned)
-                }
-            }
-            .addOnFailureListener { message = SetupMessage("Le scanner n'est pas disponible.", false) }
-    }
+    fun scan() = scanSetupCode(context, onScanned = ::connect, onFailure = { message = SetupMessage(it, false) })
 
     val hasChanges = key.isNotBlank() || ServerConfig.parseUrl(url) != config?.baseUrl
 

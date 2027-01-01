@@ -96,6 +96,7 @@ fun CapturesScreen(onOpenCapture: (String) -> Unit, onOpenSettings: () -> Unit) 
     var deleting by remember { mutableStateOf<String?>(null) }
     val clock = rememberClock()
     val today = clock.today
+    val scan = rememberSetupScan()
 
     LaunchedEffect(Unit) { PlanStore.refreshAll() }
 
@@ -142,7 +143,10 @@ fun CapturesScreen(onOpenCapture: (String) -> Unit, onOpenSettings: () -> Unit) 
                                     color = Koun.colors.warn,
                                 )
                             }
-                            TextButton(onClick = onOpenSettings) { Text("Scanner le code du tableau de bord") }
+                            Row {
+                                TextButton(onClick = scan) { Text("Scanner le code du tableau de bord") }
+                                TextButton(onClick = onOpenSettings) { Text("À la main") }
+                            }
                         }
                     }
                 }
